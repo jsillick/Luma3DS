@@ -1,0 +1,204 @@
+/*
+*   This file is part of Luma3DS
+*   Copyright (C) 2016-2021 Aurora Wright, TuxSH
+*
+*   This program is free software: you can redistribute it and/or modify
+*   it under the terms of the GNU General Public License as published by
+*   the Free Software Foundation, either version 3 of the License, or
+*   (at your option) any later version.
+*
+*   This program is distributed in the hope that it will be useful,
+*   but WITHOUT ANY WARRANTY; without even the implied warranty of
+*   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+*   GNU General Public License for more details.
+*
+*   You should have received a copy of the GNU General Public License
+*   along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*
+*   Additional Terms 7.b and 7.c of GPLv3 apply to this file:
+*       * Requiring preservation of specified reasonable legal notices or
+*         author attributions in that material or in the Appropriate Legal
+*         Notices displayed by works containing it.
+*       * Prohibiting misrepresentation of the origin of that material,
+*         or requiring that modified versions of such material be marked in
+*         reasonable ways as different from the original version.
+*/
+
+#include "agb_remote_input.h"
+#include "fs.h"
+#include "memory.h"
+#include "strings.h"
+#include "fmt.h"
+#include "agb_remote_input_bin.h"
+
+// See agb_remote_input/ for the code that this adds to AgbBg.
+
+#define PAYLOAD_MAGIC    0x52424741 // "AGBR"
+#define MAX_FW_SIZE      0x8000
+#define FAST_MEM_ADDR    0x100000 // AgbBg copies some of its code here on start.
+
+#define REG_PRNG         (*(vu32 *)0x10011000)
+
+typedef struct
+{
+    u32 magic;
+    u32 loadAddr;     // In FCRAM. Copies itself from there to AXIWRAM on start.
+    u32 runAddr;
+    u32 runEnd;
+    u32 dataBlock;    // Runtime address.
+    u32 inputHook;    // Same.
+    u32 initHook;     // Same but must be called at the load address.
+    u32 initOriginal; // Filled in by us. Same for the addresses of AgbBg's variables below.
+    u32 padState;
+    u32 state;
+    u32 events;
+} PayloadHeader;
+
+// Keep in sync with agb_remote_input/include/data_block.h
+typedef struct
+{
+    u32 iniSize;
+    u32 fwSize;
+    u32 random[14];
+    char ini[1024];
+    u8 fw[MAX_FW_SIZE];
+} DataBlock;
+
+static const char *const iniPaths[] = { "wifi.ini", "/3ds/open_agb_firm/wifi.ini" };
+static const char *const fwPaths[] = { "wifi_fw.bin", "/3ds/open_agb_firm/wifi_fw.bin" };
+
+static u32 readFirst(void *dest, const char *const paths[2], u32 maxSize)
+{
+    u32 size = fileRead(dest, paths[0], maxSize);
+    return size != 0 ? size : fileRead(dest, paths[1], maxSize);
+}
+
+bool isAgbRemoteInputConfigured(void)
+{
+    return getFileSize(iniPaths[0]) != 0 || getFileSize(iniPaths[1]) != 0;
+}
+
+// Parameters in the startup code for copying a part of the code to AXIWRAM and clearing the memory behind it.
+typedef struct
+{
+    u32 src;
+    u32 size;
+    u32 bssAddr;
+    u32 bssSize;
+} FastMemParams;
+
+static const FastMemParams *findFastMemParams(const u8 *code, u32 codeSize, u32 baseAddr)
+{
+    for(u32 i = 0; i < 0x400; i += 4)
+    {
+        const FastMemParams *params = (const FastMemParams *)(code + i);
+        u32 offset = params->src - baseAddr;
+        if(offset < codeSize && params->size != 0 && params->size <= codeSize - offset &&
+           params->bssAddr == FAST_MEM_ADDR + params->size) return params;
+    }
+
+    return NULL;
+}
+
+static bool isInBlRange(u32 from, u32 to)
+{
+    s32 distance = (s32)((to & ~1) - (from + 4));
+    return distance >= -0x400000 && distance < 0x400000;
+}
+
+static void writeThumbBl(u16 *dst, u32 from, u32 to)
+{
+    u32 distance = (to & ~1) - (from + 4);
+    dst[0] = 0xF000 | ((distance >> 12) & 0x7FF);
+    dst[1] = 0xF800 | ((distance >> 1) & 0x7FF);
+}
+
+static u32 readThumbBl(const u16 *src, u32 from)
+{
+    s32 distance = (s32)((((u32)src[0] & 0x7FF) << 21) | (((u32)src[1] & 0x7FF) << 10)) >> 9;
+    return from + 4 + distance;
+}
+
+u32 addAgbRemoteInput(Cxi *cxi, u8 *code, u32 codeSize, u32 maxSize)
+{
+    const PayloadHeader *header = (const PayloadHeader *)agb_remote_input_bin;
+    SystemControlInfo *info = &cxi->exHeader.systemControlInfo;
+    u32 baseAddr = info->textCodeSet.address;
+    u32 payloadOffset = header->loadAddr - baseAddr;
+    u32 dataBlockOffset = payloadOffset + header->dataBlock - header->runAddr;
+    u32 newCodeSize = (dataBlockOffset + sizeof(DataBlock) + 0x1FF) & ~0x1FF;
+
+    if(header->magic != PAYLOAD_MAGIC || payloadOffset < codeSize + info->bssSize ||
+       header->runEnd != header->dataBlock + sizeof(DataBlock) ||
+       newCodeSize > maxSize - (u32)(code - (u8 *)cxi)) return 0;
+
+    const FastMemParams *fastMem = findFastMemParams(code, codeSize, baseAddr);
+    if(fastMem == NULL || header->runAddr < fastMem->bssAddr + fastMem->bssSize) return 0;
+
+    // Function that overrides the GBA buttons once per frame. Just before it removes opposite directions:
+    // movs r0, #0x40; ands r0, r4; movs r1, #0x20; ands r1, r4; lsls r0, r0, #1; lsrs r1, r1, #1
+    static const u8 inputPattern[] = {0x40, 0x20, 0x20, 0x40, 0x20, 0x21, 0x21, 0x40, 0x40, 0x00, 0x49, 0x08};
+    u8 *inputOff = memsearch(code, inputPattern, codeSize, sizeof(inputPattern));
+    if(inputOff == NULL) return 0;
+
+    // It runs in AXIWRAM
+    u32 inputOffset = (u32)(inputOff - code) - (fastMem->src - baseAddr);
+    if(inputOffset >= fastMem->size) return 0;
+    u32 inputAddr = FAST_MEM_ADDR + inputOffset;
+
+    // Startup code after the copy to AXIWRAM. The GBA is not running yet:
+    // ldr r0, =0x08000D70; bl (this one); ldr r0, [r4]
+    static const u8 initPattern[] = {0x24, 0x48, 0x00, 0xF0, 0x21, 0xF9, 0x20, 0x68};
+    u8 *initOff = memsearch(code, initPattern, 0x400, sizeof(initPattern));
+    if(initOff == NULL) return 0;
+
+    initOff += 2;
+    u32 initAddr = baseAddr + (u32)(initOff - code);
+    u32 initHook = header->initHook - header->runAddr + header->loadAddr;
+
+    // Variables. The pad state is in the literal pool of the hooked function. Both others are used by the function that checks the events once per frame.
+    static const u8 eventPattern[] = {0x1B, 0x48, 0x70, 0xB5, 0x00, 0x25, 0x1B, 0x4C, 0x01, 0x7C, 0x00, 0x29, 0x04, 0xD0,
+                                      0x05, 0x74, 0xE0, 0x79, 0x02, 0x21, 0x08, 0x43, 0xE0, 0x71};
+    u8 *eventOff = memsearch(code, eventPattern, codeSize, sizeof(eventPattern));
+    if(eventOff == NULL || ((u32)(inputOff - code) & 3) != 2 || ((u32)(eventOff - code) & 3) != 0) return 0;
+
+    u32 padState = *(u32 *)(inputOff + 0x36);
+    u32 powerEvent = *(u32 *)(eventOff + 0x70);
+    u32 state = *(u32 *)(eventOff + 0x74);
+    u32 fastMemEnd = fastMem->bssAddr + fastMem->bssSize;
+    if(padState - FAST_MEM_ADDR >= fastMemEnd - FAST_MEM_ADDR || powerEvent - FAST_MEM_ADDR >= fastMemEnd - FAST_MEM_ADDR ||
+       state - FAST_MEM_ADDR >= fastMemEnd - FAST_MEM_ADDR) return 0;
+
+    // The function for the input does what the 2 replaced instructions did
+    if(!isInBlRange(inputAddr, header->inputHook) || !isInBlRange(initAddr, initHook)) return 0;
+    u32 initOriginal = readThumbBl((u16 *)initOff, initAddr) | 1;
+    writeThumbBl((u16 *)inputOff, inputAddr, header->inputHook);
+    writeThumbBl((u16 *)initOff, initAddr, initHook);
+
+    // The kernel loads everything as one block. This includes .bss now because we are behind it.
+    memset(code + codeSize, 0, newCodeSize - codeSize);
+    memcpy(code + payloadOffset, agb_remote_input_bin, agb_remote_input_bin_size);
+    PayloadHeader *newHeader = (PayloadHeader *)(code + payloadOffset);
+    newHeader->initOriginal = initOriginal;
+    newHeader->padState = padState;
+    newHeader->state = state + 6;
+    newHeader->events = powerEvent - 0x14; // The one for the HOME button is in front of it.
+
+    DataBlock *data = (DataBlock *)(code + dataBlockOffset);
+    data->iniSize = readFirst(data->ini, iniPaths, sizeof(data->ini) - 1);
+    data->fwSize = readFirst(data->fw, fwPaths, sizeof(data->fw));
+    for(u32 i = 0; i < 14; i++) data->random[i] = REG_PRNG;
+
+    info->dataCodeSet.size += newCodeSize - codeSize;
+    info->dataCodeSet.phyRegionSize = (info->dataCodeSet.size + 0xFFF) >> 12;
+    info->bssSize = 0;
+
+    u32 mediaUnitShift = 9 + cxi->ncch.flags[6];
+    ExeFsHeader *exefs = (ExeFsHeader *)(code - sizeof(ExeFsHeader));
+    u32 newCxiSize = (u32)(code - (u8 *)cxi) + newCodeSize;
+    exefs->fileHeaders[0].size = newCodeSize;
+    cxi->ncch.exeFsSize = (sizeof(ExeFsHeader) + newCodeSize) >> mediaUnitShift;
+    cxi->ncch.contentSize = newCxiSize >> mediaUnitShift;
+
+    return newCxiSize;
+}
