@@ -216,6 +216,7 @@ void MiscellaneousMenu_InputRedirection(void)
     if(wasEnabled)
     {
         res = InputRedirection_Disable(5 * 1000 * 1000 * 1000LL);
+        LumaConfig_SetMcuConfigFlags(MCUCFG_FLAG_INPUT_REDIRECTION, 0);
         if(res != 0)
             sprintf(buf, "Failed to stop InputRedirection (0x%08lx).", (u32)res);
         else
@@ -280,13 +281,20 @@ void MiscellaneousMenu_InputRedirection(void)
                 if(res != 0)
                     sprintf(buf, "Starting InputRedirection... failed (0x%08lx).", (u32)res);
                 else
+                {
                     miscellaneousMenu.items[2].title = "Stop InputRedirection";
+
+                    // Tell arm9 to also enable it in GBA games. Not cleared when Rosalina stops it because of a firmlaunch.
+                    LumaConfig_SetMcuConfigFlags(MCUCFG_FLAG_INPUT_REDIRECTION, MCUCFG_FLAG_INPUT_REDIRECTION);
+                }
 
                 done = true;
             }
 
             if(res == 0)
-                Draw_DrawString(10, 30, COLOR_WHITE, "Starting InputRedirection... OK.");
+                Draw_DrawString(10, 30, COLOR_WHITE, "Starting InputRedirection... OK.\n\n"
+                                "It will also work in a GBA game launched while it\n"
+                                "is running, if /luma/wifi.ini is set up.");
             else
                 Draw_DrawString(10, 30, COLOR_WHITE, buf);
         }

@@ -733,7 +733,8 @@ u32 patchAgbFirm(bool loadFromStorage, bool doUnitinfoPatch)
     //Apply UNITINFO patch
     if(doUnitinfoPatch) ret += patchUnitInfoValueSet(arm9Section, kernel9Size);
 
-    bool agbRemoteInput = CONFIG(GBAINPUTREDIRECTION) && isAgbRemoteInputConfigured();
+    //Only if it was running in Rosalina when the game was launched
+    bool agbRemoteInput = (configData.mcuConfigFlags & MCUCFG_FLAG_INPUT_REDIRECTION) != 0 && isAgbRemoteInputConfigured();
     if(loadFromStorage || agbRemoteInput)
     {
         mergeSection0(AGB_FIRM, 0, loadFromStorage, agbRemoteInput);

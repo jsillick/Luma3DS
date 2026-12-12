@@ -363,6 +363,9 @@ boot:
         writeConfig(false);
     }
 
+    //Rosalina's input redirection carries over to GBA and DS(i) mode. Otherwise Rosalina starts with it turned off
+    if(firmType != TWL_FIRM && firmType != AGB_FIRM) clearInputRedirectionFlag();
+
     bool loadFromStorage = CONFIG(LOADEXTFIRMSANDMODULES);
     u32 firmVersion = loadNintendoFirm(&firmType, nandType, loadFromStorage, isSafeMode);
 

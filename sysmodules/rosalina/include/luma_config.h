@@ -38,7 +38,6 @@ enum singleOptions
     REDIRECTAPPTHREADS,
     PATCHVERSTRING,
     SHOWGBABOOT,
-    GBAINPUTREDIRECTION,
     PATCHUNITINFO,
     ENABLEDSIEXTFILTER,
     DISABLEARM11EXCHANDLERS,
@@ -61,6 +60,7 @@ enum multiOptions
 #define MCUCFG_FLAGS_AUDIO_ROUTING_SHIFT            2
 #define MCUCFG_FLAGS_AUDIO_ROUTING_MASK             (3u << MCUCFG_FLAGS_AUDIO_ROUTING_SHIFT)
 #define MCUCFG_FLAG_TEMPERATURE_IN_FAHRENHEIT       BIT(4)
+#define MCUCFG_FLAG_INPUT_REDIRECTION               BIT(5) // Cleared by arm9 when booting anything but TWL_FIRM and AGB_FIRM
 
 typedef enum AudioRouting
 {
