@@ -49,7 +49,8 @@
 #define MCUCFG_FLAGS_AUDIO_ROUTING_SHIFT            2 // 2 bits: 0 = auto, 1 = speakers, 2 = headphones
 #define MCUCFG_FLAGS_AUDIO_ROUTING_MASK             (3u << MCUCFG_FLAGS_AUDIO_ROUTING_SHIFT)
 #define MCUCFG_FLAG_TEMPERATURE_IN_FAHRENHEIT       (1u << 4)
-#define MCUCFG_FLAG_INPUT_REDIRECTION               (1u << 5) // Running in Rosalina when the current FIRM was launched
+#define MCUCFG_FLAG_INPUT_REDIRECTION               (1u << 5) // Running in Rosalina, see updateInputRedirectionFlags
+#define MCUCFG_FLAG_INPUT_REDIRECTION_LGY           (1u << 6) // The last launched FIRM was TWL_FIRM or AGB_FIRM with the above set
 
 #define MCUCFG_UNSET_PERCENTAGE_OVERRIDE            0xFF // disabled and not set
 
@@ -90,5 +91,5 @@ extern CfgData configData;
 
 bool readConfig(void);
 void writeConfig(bool isConfigOptions);
-void clearInputRedirectionFlag(void);
+void updateInputRedirectionFlags(bool isLgyFirm);
 void configMenu(bool oldPinStatus, u32 oldPinMode);

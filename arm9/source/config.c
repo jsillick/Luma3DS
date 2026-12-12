@@ -775,17 +775,31 @@ static bool readConfigMcu(void)
     return true;
 }
 
-void clearInputRedirectionFlag(void)
+// Input redirection stays enabled when launching a GBA or DS(i) game and when returning from it (Rosalina starts it again),
+// but not after any other reboot.
+void updateInputRedirectionFlags(bool isLgyFirm)
 {
-    if ((configDataMcu.flags & MCUCFG_FLAG_INPUT_REDIRECTION) == 0)
+    u8 flags = configDataMcu.flags;
+
+    if (isLgyFirm)
+    {
+        if (flags & MCUCFG_FLAG_INPUT_REDIRECTION) flags |= MCUCFG_FLAG_INPUT_REDIRECTION_LGY;
+    }
+    else
+    {
+        if (!(flags & MCUCFG_FLAG_INPUT_REDIRECTION_LGY)) flags &= ~MCUCFG_FLAG_INPUT_REDIRECTION;
+        flags &= ~MCUCFG_FLAG_INPUT_REDIRECTION_LGY;
+    }
+
+    if (flags == configDataMcu.flags)
         return;
 
-    configDataMcu.flags &= ~MCUCFG_FLAG_INPUT_REDIRECTION;
-    configData.mcuConfigFlags = configDataMcu.flags;
+    configDataMcu.flags = flags;
+    configData.mcuConfigFlags = flags;
 
     // Not checksummed
     I2C_writeReg(I2C_DEV_MCU, 0x60, 200 - sizeof(CfgDataMcu) + offsetof(CfgDataMcu, flags));
-    I2C_writeReg(I2C_DEV_MCU, 0x61, configDataMcu.flags);
+    I2C_writeReg(I2C_DEV_MCU, 0x61, flags);
 }
 
 static void applyLedMasterBrightnessOverride(void)

@@ -417,6 +417,32 @@ static Result InputRedirection_DoUndoHidPatches(Handle processHandle, bool doPat
     return res;
 }
 
+Result InputRedirection_Enable(void)
+{
+    Result res = InputRedirection_DoOrUndoPatches();
+    if(R_FAILED(res))
+        return res;
+
+    res = svcCreateEvent(&inputRedirectionThreadStartedEvent, RESET_STICKY);
+    if(R_FAILED(res))
+        return res;
+
+    inputRedirectionCreateThread();
+    res = svcWaitSynchronization(inputRedirectionThreadStartedEvent, 10 * 1000 * 1000 * 1000LL);
+    if(res == 0)
+        res = (Result)inputRedirectionStartResult;
+
+    if(res != 0)
+    {
+        svcCloseHandle(inputRedirectionThreadStartedEvent);
+        InputRedirection_DoOrUndoPatches();
+        inputRedirectionEnabled = false;
+    }
+    inputRedirectionStartResult = 0;
+
+    return res;
+}
+
 Result InputRedirection_Disable(s64 timeout)
 {
     if(!inputRedirectionEnabled)

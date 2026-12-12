@@ -35,6 +35,7 @@
 #include "luma_config.h"
 #include "menus/n3ds.h"
 #include "menus/cheats.h"
+#include "menus/miscellaneous.h"
 #include "minisoc.h"
 #include "plugin.h"
 #include "menus/screen_filters.h"
@@ -376,6 +377,7 @@ void menuThreadMain(void)
             continue;
 
         Cheat_ApplyCheats();
+        MiscellaneousMenu_ResumeInputRedirection();
 
         u32 kHeld = scanHeldKeys();
 
