@@ -966,7 +966,7 @@ void configMenu(bool oldPinStatus, u32 oldPinMode)
                                                  "about 30 seconds after starting a\n"
                                                  "game.\n\n"
                                                  "Requires wifi.ini and wifi_fw.bin in\n"
-                                                 "/luma or /3ds/open_agb_firm.",
+                                                 "/luma.",
 
                                                 // Should always be the last 2 entries
                                                 "Boot to the Luma3DS chainloader menu.",

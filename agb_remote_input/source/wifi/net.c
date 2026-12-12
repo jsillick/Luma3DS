@@ -1,6 +1,6 @@
 /*
- *   This file is part of open_agb_firm
- *   Copyright (C) 2026 open_agb_firm contributors
+ *   This file is part of Luma3DS
+ *   Copyright (C) 2026 Luma3DS contributors
  *
  *   This program is free software: you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -230,7 +230,7 @@ static u8* addOption(u8 *const out, const u8 type, const void *const data, const
 
 static void sendDhcp(const u8 type)
 {
-	static const char hostName[] = "open-agb-firm";
+	static const char hostName[] = "luma3ds";
 	static const u8 parameters[3] = {1, 3, OPT_LEASE_TIME}; // Some servers expect netmask and router in here.
 
 	u8 packet[400] = {0};

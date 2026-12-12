@@ -64,18 +64,12 @@ typedef struct
     u8 fw[MAX_FW_SIZE];
 } DataBlock;
 
-static const char *const iniPaths[] = { "wifi.ini", "/3ds/open_agb_firm/wifi.ini" };
-static const char *const fwPaths[] = { "wifi_fw.bin", "/3ds/open_agb_firm/wifi_fw.bin" };
-
-static u32 readFirst(void *dest, const char *const paths[2], u32 maxSize)
-{
-    u32 size = fileRead(dest, paths[0], maxSize);
-    return size != 0 ? size : fileRead(dest, paths[1], maxSize);
-}
+#define INI_PATH         "wifi.ini"
+#define FW_PATH          "wifi_fw.bin"
 
 bool isAgbRemoteInputConfigured(void)
 {
-    return getFileSize(iniPaths[0]) != 0 || getFileSize(iniPaths[1]) != 0;
+    return getFileSize(INI_PATH) != 0;
 }
 
 // Parameters in the startup code for copying a part of the code to AXIWRAM and clearing the memory behind it.
@@ -185,8 +179,8 @@ u32 addAgbRemoteInput(Cxi *cxi, u8 *code, u32 codeSize, u32 maxSize)
     newHeader->events = powerEvent - 0x14; // The one for the HOME button is in front of it.
 
     DataBlock *data = (DataBlock *)(code + dataBlockOffset);
-    data->iniSize = readFirst(data->ini, iniPaths, sizeof(data->ini) - 1);
-    data->fwSize = readFirst(data->fw, fwPaths, sizeof(data->fw));
+    data->iniSize = fileRead(data->ini, INI_PATH, sizeof(data->ini) - 1);
+    data->fwSize = fileRead(data->fw, FW_PATH, sizeof(data->fw));
     for(u32 i = 0; i < 14; i++) data->random[i] = REG_PRNG;
 
     info->dataCodeSet.size += newCodeSize - codeSize;

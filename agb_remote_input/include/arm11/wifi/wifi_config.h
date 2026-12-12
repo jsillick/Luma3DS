@@ -1,8 +1,8 @@
 #pragma once
 
 /*
- *   This file is part of open_agb_firm
- *   Copyright (C) 2026 open_agb_firm contributors
+ *   This file is part of Luma3DS
+ *   Copyright (C) 2026 Luma3DS contributors
  *
  *   This program is free software: you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -26,7 +26,7 @@ extern "C"
 {
 #endif
 
-// Network name and password from wifi.ini. No hardware access. See tools/wifi-test.
+// Network name and password from wifi.ini. No hardware access.
 typedef struct
 {
 	char ssid[33];

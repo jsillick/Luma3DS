@@ -1,8 +1,8 @@
 #pragma once
 
 /*
- *   This file is part of open_agb_firm
- *   Copyright (C) 2026 open_agb_firm contributors
+ *   This file is part of Luma3DS
+ *   Copyright (C) 2026 Luma3DS contributors
  *
  *   This program is free software: you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -27,7 +27,7 @@ extern "C"
 #endif
 
 // WPA2-PSK key exchange (4-way handshake) from the view of a client.
-// No hardware access so it can be tested on a PC. See tools/wifi-test.
+// No hardware access so it can be tested on a PC.
 #define WPA_MAX_IE_SIZE     (64u)
 #define WPA_MAX_REPLY_SIZE  (99u + WPA_MAX_IE_SIZE)
 
