@@ -36,7 +36,7 @@ void inputRedirectionHandle(const u8 *const data, const u32 size);
 // Releases all buttons if no packet arrived for some time. Must be called regularly with the passed time.
 void inputRedirectionTick(const u32 ms);
 
-// Returns the pressed GBA buttons. See remote_input.h.
+// Returns the pressed GBA buttons. This includes the circle pad as D-pad. See remote_input.h.
 u16 inputRedirectionGetPressed(void);
 
 // Return true once after the button was pressed.

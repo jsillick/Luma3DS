@@ -31,7 +31,7 @@
     and hooks the function that sets the GBA button override registers once per frame.
     Everything else happens in our own low priority thread.
 
-    The files in source/wifi and include/arm11/wifi are copies from the open_agb_firm version of this. Only the HOME button is new.
+    The files in source/wifi and include/arm11/wifi are copies from the open_agb_firm version of this. Only the HOME button and circle pad are new.
 */
 
 #include "types.h"

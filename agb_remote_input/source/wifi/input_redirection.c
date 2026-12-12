@@ -23,6 +23,16 @@
 // Apps send their state every 50 ms even if nothing changed.
 #define TIMEOUT_MS  (500u)
 
+// D-pad (1 = pressed). Same order as on the GBA.
+#define DPAD_RIGHT  (1u<<4)
+#define DPAD_LEFT   (1u<<5)
+#define DPAD_UP     (1u<<6)
+#define DPAD_DOWN   (1u<<7)
+
+// Circle pad. 12 bits per axis. Apps use up to about 1500 in each direction.
+#define CPAD_CENTER     (0x800)
+#define CPAD_DEAD_ZONE  (400)
+
 // HOME/power buttons (1 = pressed).
 #define SPECIAL_HOME        (1u<<0)
 #define SPECIAL_POWER       (1u<<1)
@@ -37,6 +47,23 @@ static bool g_powerPressed = false;
 
 
 
+// The GBA has no analog input so this is converted to the 8 directions of the D-pad. All of them are equally large.
+static u16 cpadToDpad(const u32 cpad)
+{
+	const s32 x = (s32)(cpad & 0xFFFu) - CPAD_CENTER;
+	const s32 y = (s32)(cpad>>12 & 0xFFFu) - CPAD_CENTER;
+	if(x * x + y * y < CPAD_DEAD_ZONE * CPAD_DEAD_ZONE) return 0;
+
+	// 5/12 is about tan(22.5 degrees).
+	const s32 absX = (x < 0 ? -x : x);
+	const s32 absY = (y < 0 ? -y : y);
+	u16 dpad = 0;
+	if(absX * 12 > absY * 5) dpad |= (x < 0 ? DPAD_LEFT : DPAD_RIGHT);
+	if(absY * 12 > absX * 5) dpad |= (y < 0 ? DPAD_DOWN : DPAD_UP);
+
+	return dpad;
+}
+
 void inputRedirectionHandle(const u8 *const data, const u32 size)
 {
 	// Buttons (0 = pressed), touch screen, circle pad and optionally New 3DS and HOME/power buttons (4 each).
@@ -44,6 +71,7 @@ void inputRedirectionHandle(const u8 *const data, const u32 size)
 	if(size < 12) return;
 
 	g_pressed  = ~((u32)data[1]<<8 | data[0]) & 0x3FFu;
+	g_pressed |= cpadToDpad((u32)data[10]<<16 | (u32)data[9]<<8 | data[8]);
 	g_timeLeft = TIMEOUT_MS;
 
 	// The state is repeated while a button is held but we only want to know when it was pressed.
