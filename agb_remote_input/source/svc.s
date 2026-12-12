@@ -57,3 +57,7 @@ SVC_BEGIN svcSleepThread
 SVC_BEGIN svcGetSystemTick
     svc 0x28
     bx lr
+
+SVC_BEGIN svcStoreProcessDataCache
+    svc 0x53
+    bx lr

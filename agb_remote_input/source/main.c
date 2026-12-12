@@ -34,6 +34,8 @@
 
 #include "types.h"
 #include "svc.h"
+#include "agb_bg.h"
+#include "message.h"
 #include "arm11/drivers/timer.h"
 #include "arm11/wifi/ar6k_boot.h"
 #include "arm11/wifi/input_redirection.h"
@@ -48,32 +50,6 @@
 
 // Don't slow down the start of the game.
 #define THREAD_START_FRAME  (300u) // ~5 seconds.
-
-// Variables of AgbBg. Keep in sync with arm9/source/agb_remote_input.c
-typedef struct
-{
-    u32 held;
-    u32 down;
-    u32 up;
-} PadState;
-
-typedef struct
-{
-    u32 unk[4];
-    vu8 signaled;
-} Event;
-static_assert(sizeof(Event) == 20, "Error: Event has the wrong size!");
-
-#define STATE_HOME_DIALOG  (2u)
-
-typedef struct
-{
-    PadState *pad;   // Buttons of the console. Used for the dialog that the HOME button opens.
-    const vu8 *state;
-    Event *events;   // HOME button pressed, power button pressed. Set by a system notification.
-} AgbBgVars;
-
-extern const AgbBgVars g_agbBg;
 
 static alignas(8) u8 threadStack[0x4000];
 
@@ -107,14 +83,61 @@ static u32 runConnection(void)
     }
 }
 
+static void showConnected(void)
+{
+    const u8 *ip = wifiGetIp();
+    if(ip == NULL) return;
+
+    char text[16];
+    char *out = text;
+    for(u32 i = 0; i < 4; i++)
+    {
+        const u32 num = ip[i];
+        if(i != 0) *out++ = '.';
+        if(num >= 100) *out++ = '0' + num / 100;
+        if(num >= 10) *out++ = '0' + num / 10 % 10;
+        *out++ = '0' + num % 10;
+    }
+    *out = '\0';
+
+    messageShow("Wi-Fi connected", text);
+}
+
+static void showFailed(u32 res)
+{
+    const char *text;
+    switch(res)
+    {
+        case WIFI_ERR_CONFIG:    text = "Check wifi.ini"; break;
+        case WIFI_ERR_SECURITY:  text = "Needs WPA2 (AES)"; break;
+        case AR6K_ERR_FW_FILE:   text = "Check wifi_fw.bin"; break;
+        case WIFI_ERR_NOT_FOUND: text = "Network not found"; break;
+        default:                 text = "Trying again...";
+    }
+
+    messageShow("Wi-Fi failed", text);
+}
+
 static void threadMain(void *arg)
 {
     (void)arg;
 
+    bool failed = false;
     while(wifiIsConfigured())
     {
         u32 res = wifiStart();
-        if(res == 0) res = runConnection();
+        if(res == 0)
+        {
+            failed = false;
+            showConnected();
+            res = runConnection();
+        }
+        else if(!failed)
+        {
+            // Only once and not for each new try.
+            failed = true;
+            showFailed(res);
+        }
 
         // Trying again doesn't help with these.
         if(res == WIFI_ERR_CONFIG || res == WIFI_ERR_SECURITY || res == AR6K_ERR_FW_FILE) break;

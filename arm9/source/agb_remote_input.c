@@ -48,10 +48,13 @@ typedef struct
     u32 dataBlock;    // Runtime address.
     u32 inputHook;    // Same.
     u32 initHook;     // Same but must be called at the load address.
-    u32 initOriginal; // Filled in by us. Same for the addresses of AgbBg's variables below.
+    u32 presentHook;  // Runtime address.
+    u32 initOriginal; // Filled in by us. Same for everything below.
+    u32 presentOriginal;
     u32 padState;
     u32 state;
     u32 events;
+    u32 noticeState;
 } PayloadHeader;
 
 // Keep in sync with agb_remote_input/include/data_block.h
@@ -140,6 +143,17 @@ u32 addAgbRemoteInput(Cxi *cxi, u8 *code, u32 codeSize, u32 maxSize)
     if(inputOffset >= fastMem->size) return 0;
     u32 inputAddr = FAST_MEM_ADDR + inputOffset;
 
+    // Called once per frame and screen to set the framebuffer. Arguments for it and then the call:
+    // str r2, [sp]; str r0, [sp, #4]; ldr r2, [sp, #16]; mov r3, lr; mov r0, r5; str r1, [sp, #8]; bl (this one)
+    static const u8 presentPattern[] = {0x00, 0x92, 0x01, 0x90, 0x04, 0x9A, 0x73, 0x46, 0x28, 0x46, 0x02, 0x91};
+    u8 *presentOff = memsearch(code, presentPattern, codeSize, sizeof(presentPattern));
+    if(presentOff == NULL) return 0;
+
+    presentOff += sizeof(presentPattern);
+    u32 presentOffset = (u32)(presentOff - code) - (fastMem->src - baseAddr);
+    if(presentOffset >= fastMem->size) return 0;
+    u32 presentAddr = FAST_MEM_ADDR + presentOffset;
+
     // Startup code after the copy to AXIWRAM. The GBA is not running yet:
     // ldr r0, =0x08000D70; bl (this one); ldr r0, [r4]
     static const u8 initPattern[] = {0x24, 0x48, 0x00, 0xF0, 0x21, 0xF9, 0x20, 0x68};
@@ -159,24 +173,36 @@ u32 addAgbRemoteInput(Cxi *cxi, u8 *code, u32 codeSize, u32 maxSize)
     u32 padState = *(u32 *)(inputOff + 0x36);
     u32 powerEvent = *(u32 *)(eventOff + 0x70);
     u32 state = *(u32 *)(eventOff + 0x74);
+
+    // The notice on the bottom screen: ldr r1, =vars; mov r0, r1; adds r0, #0xD8; bl (update function)
+    static const u8 noticePattern[] = {0x0B, 0x49, 0x08, 0x46, 0xD8, 0x30};
+    u8 *noticeOff = memsearch(code, noticePattern, codeSize, sizeof(noticePattern));
+    if(noticeOff == NULL || ((u32)(noticeOff - code) & 3) != 2) return 0;
+    u32 noticeState = *(u32 *)(noticeOff + 0x2E) + 0xD8 + 4;
+
     u32 fastMemEnd = fastMem->bssAddr + fastMem->bssSize;
     if(padState - FAST_MEM_ADDR >= fastMemEnd - FAST_MEM_ADDR || powerEvent - FAST_MEM_ADDR >= fastMemEnd - FAST_MEM_ADDR ||
-       state - FAST_MEM_ADDR >= fastMemEnd - FAST_MEM_ADDR) return 0;
+       state - FAST_MEM_ADDR >= fastMemEnd - FAST_MEM_ADDR || noticeState - FAST_MEM_ADDR >= fastMemEnd - FAST_MEM_ADDR) return 0;
 
     // The function for the input does what the 2 replaced instructions did
-    if(!isInBlRange(inputAddr, header->inputHook) || !isInBlRange(initAddr, initHook)) return 0;
+    if(!isInBlRange(inputAddr, header->inputHook) || !isInBlRange(initAddr, initHook) ||
+       !isInBlRange(presentAddr, header->presentHook)) return 0;
     u32 initOriginal = readThumbBl((u16 *)initOff, initAddr) | 1;
+    u32 presentOriginal = readThumbBl((u16 *)presentOff, presentAddr) | 1;
     writeThumbBl((u16 *)inputOff, inputAddr, header->inputHook);
     writeThumbBl((u16 *)initOff, initAddr, initHook);
+    writeThumbBl((u16 *)presentOff, presentAddr, header->presentHook);
 
     // The kernel loads everything as one block. This includes .bss now because we are behind it.
     memset(code + codeSize, 0, newCodeSize - codeSize);
     memcpy(code + payloadOffset, agb_remote_input_bin, agb_remote_input_bin_size);
     PayloadHeader *newHeader = (PayloadHeader *)(code + payloadOffset);
     newHeader->initOriginal = initOriginal;
+    newHeader->presentOriginal = presentOriginal;
     newHeader->padState = padState;
     newHeader->state = state + 6;
     newHeader->events = powerEvent - 0x14; // The one for the HOME button is in front of it.
+    newHeader->noticeState = noticeState;
 
     DataBlock *data = (DataBlock *)(code + dataBlockOffset);
     data->iniSize = fileRead(data->ini, INI_PATH, sizeof(data->ini) - 1);

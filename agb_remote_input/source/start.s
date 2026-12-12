@@ -36,11 +36,14 @@
     .word __data_block__    @ Everything up to here must be cleared.
     .word agbInputHook      @ Thumb, bit 0 set.
     .word agbInitHook       @ Same. But this one is called at the load address.
+    .word agbPresentHook    @ Thumb, bit 0 set.
 initOriginal:
     .word 0                 @ Filled in by Luma: The function agbInitHook was hooked into.
+presentOriginal:
+    .word 0                 @ Same for agbPresentHook.
 .global g_agbBg
 g_agbBg:
-    .word 0, 0, 0           @ Filled in by Luma: Addresses of AgbBg's variables. See AgbBgVars in main.c
+    .word 0, 0, 0, 0        @ Filled in by Luma: Addresses of AgbBg's variables. See agb_bg.h
 
 @ Called once on start instead of initOriginal. This is after AgbBg did its own copy to AXIWRAM and before the GBA is
 @ started. Runs at the load address so it can only use absolute addresses from the literal pool.
@@ -93,3 +96,24 @@ agbInputHook:
     movs r0, #0x40
     ands r0, r4
     pop {r1-r3, pc}
+
+@ Called instead of presentOriginal for each screen and frame. agbPresentFrame can change all arguments.
+@ Keep the stack layout in sync with PresentArgs in message.c
+.section .text.agbPresentHook, "ax", %progbits
+.thumb
+.align 2
+.global agbPresentHook
+.thumb_func
+.type agbPresentHook, %function
+agbPresentHook:
+    bx pc
+    nop
+.arm
+    push {r0-r4, lr}
+    mov r0, sp
+    bl agbPresentFrame
+    pop {r0-r4, lr}
+    ldr r12, =presentOriginal
+    ldr r12, [r12]
+    bx r12
+.pool
