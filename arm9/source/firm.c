@@ -733,7 +733,7 @@ u32 patchAgbFirm(bool loadFromStorage, bool doUnitinfoPatch)
     //Apply UNITINFO patch
     if(doUnitinfoPatch) ret += patchUnitInfoValueSet(arm9Section, kernel9Size);
 
-    bool agbRemoteInput = isAgbRemoteInputConfigured();
+    bool agbRemoteInput = CONFIG(GBAINPUTREDIRECTION) && isAgbRemoteInputConfigured();
     if(loadFromStorage || agbRemoteInput)
     {
         mergeSection0(AGB_FIRM, 0, loadFromStorage, agbRemoteInput);

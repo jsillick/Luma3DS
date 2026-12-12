@@ -67,6 +67,7 @@ static const char *singleOptionIniNamesBoot[] = {
     "app_syscore_threads_on_core_2",
     "show_system_settings_string",
     "show_gba_boot_screen",
+    "gba_input_redirection",
 };
 
 static const char *singleOptionIniNamesMisc[] = {
@@ -640,6 +641,7 @@ static size_t saveLumaIniConfigToStr(char *out, size_t outSize)
         (int)CONFIG(AUTOBOOTEMU), (int)CONFIG(LOADEXTFIRMSANDMODULES),
         (int)CONFIG(PATCHGAMES), (int)CONFIG(REDIRECTAPPTHREADS),
         (int)CONFIG(PATCHVERSTRING), (int)CONFIG(SHOWGBABOOT),
+        (int)CONFIG(GBAINPUTREDIRECTION),
 
         1 + (int)MULTICONFIG(DEFAULTEMU), 4 - (int)MULTICONFIG(BRIGHTNESS),
         splashPosStr, (unsigned int)cfg->splashDurationMsec,
@@ -867,6 +869,7 @@ void configMenu(bool oldPinStatus, u32 oldPinMode)
                                                "( ) Redirect app. syscore threads to core2",
                                                "( ) Show NAND or user string in System Settings",
                                                "( ) Show GBA boot screen in patched AGB_FIRM",
+                                               "( ) Enable input redirection in GBA games",
 
                                                // Should always be the last 2 entries
                                                "\nBoot chainloader",
@@ -956,6 +959,15 @@ void configMenu(bool oldPinStatus, u32 oldPinMode)
                                                  "Enable showing the GBA boot screen\n"
                                                  "when booting GBA games.",
 
+                                                 "Enable input redirection over WiFi in\n"
+                                                 "GBA games.\n\n"
+                                                 "Buttons from InputRedirection apps in\n"
+                                                 "the local network will be accepted\n"
+                                                 "about 30 seconds after starting a\n"
+                                                 "game.\n\n"
+                                                 "Requires wifi.ini and wifi_fw.bin in\n"
+                                                 "/luma or /3ds/open_agb_firm.",
+
                                                 // Should always be the last 2 entries
                                                 "Boot to the Luma3DS chainloader menu.",
 
@@ -996,6 +1008,7 @@ void configMenu(bool oldPinStatus, u32 oldPinMode)
         { .visible = true },
         { .visible = true },
         { .visible = ISN3DS },
+        { .visible = true },
         { .visible = true },
         { .visible = true },
         { .visible = true },
