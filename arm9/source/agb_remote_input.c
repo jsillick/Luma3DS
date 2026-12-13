@@ -34,7 +34,6 @@
 // See agb_remote_input/ for the code that this adds to AgbBg.
 
 #define PAYLOAD_MAGIC    0x52424741 // "AGBR"
-#define MAX_FW_SIZE      0x8000
 #define FAST_MEM_ADDR    0x100000 // AgbBg copies some of its code here on start.
 
 #define REG_PRNG         (*(vu32 *)0x10011000)
@@ -44,7 +43,7 @@ typedef struct
     u32 magic;
     u32 loadAddr;     // In FCRAM. Copies itself from there to AXIWRAM on start.
     u32 runAddr;
-    u32 runEnd;
+    u32 runEnd;       // Before we change it: The end of the memory we can use.
     u32 dataBlock;    // Runtime address.
     u32 inputHook;    // Same.
     u32 initHook;     // Same but must be called at the load address.
@@ -60,19 +59,17 @@ typedef struct
 // Keep in sync with agb_remote_input/include/data_block.h
 typedef struct
 {
-    u32 iniSize;
-    u32 fwSize;
-    u32 random[14];
-    char ini[1024];
-    u8 fw[MAX_FW_SIZE];
+    u32 random[16];
+    u8 file[];
 } DataBlock;
 
-#define INI_PATH         "wifi.ini"
-#define FW_PATH          "wifi_fw.bin"
+// In the root of the SD card because other programs use the same file. Users make it themselves with the tools of
+// https://github.com/jsillick/ds-remote-input
+#define FILE_PATH        "/GBAREMOTE.BIN"
 
 bool isAgbRemoteInputConfigured(void)
 {
-    return getFileSize(INI_PATH) != 0;
+    return getFileSize(FILE_PATH) != 0;
 }
 
 // Parameters in the startup code for copying a part of the code to AXIWRAM and clearing the memory behind it.
@@ -123,10 +120,13 @@ u32 addAgbRemoteInput(Cxi *cxi, u8 *code, u32 codeSize, u32 maxSize)
     u32 baseAddr = info->textCodeSet.address;
     u32 payloadOffset = header->loadAddr - baseAddr;
     u32 dataBlockOffset = payloadOffset + header->dataBlock - header->runAddr;
-    u32 newCodeSize = (dataBlockOffset + sizeof(DataBlock) + 0x1FF) & ~0x1FF;
+    u32 fileSize = getFileSize(FILE_PATH);
+    u32 maxFileSize = header->runEnd - header->dataBlock - sizeof(DataBlock);
+    if(fileSize == 0 || fileSize > maxFileSize) return 0;
+    fileSize = (fileSize + 31) & ~31;
+    u32 newCodeSize = (dataBlockOffset + sizeof(DataBlock) + fileSize + 0x1FF) & ~0x1FF;
 
     if(header->magic != PAYLOAD_MAGIC || payloadOffset < codeSize + info->bssSize ||
-       header->runEnd != header->dataBlock + sizeof(DataBlock) ||
        newCodeSize > maxSize - (u32)(code - (u8 *)cxi)) return 0;
 
     const FastMemParams *fastMem = findFastMemParams(code, codeSize, baseAddr);
@@ -197,6 +197,7 @@ u32 addAgbRemoteInput(Cxi *cxi, u8 *code, u32 codeSize, u32 maxSize)
     memset(code + codeSize, 0, newCodeSize - codeSize);
     memcpy(code + payloadOffset, agb_remote_input_bin, agb_remote_input_bin_size);
     PayloadHeader *newHeader = (PayloadHeader *)(code + payloadOffset);
+    newHeader->runEnd = header->dataBlock + sizeof(DataBlock) + fileSize;
     newHeader->initOriginal = initOriginal;
     newHeader->presentOriginal = presentOriginal;
     newHeader->padState = padState;
@@ -205,9 +206,9 @@ u32 addAgbRemoteInput(Cxi *cxi, u8 *code, u32 codeSize, u32 maxSize)
     newHeader->noticeState = noticeState;
 
     DataBlock *data = (DataBlock *)(code + dataBlockOffset);
-    data->iniSize = fileRead(data->ini, INI_PATH, sizeof(data->ini) - 1);
-    data->fwSize = fileRead(data->fw, FW_PATH, sizeof(data->fw));
-    for(u32 i = 0; i < 14; i++) data->random[i] = REG_PRNG;
+    // The code in AgbBg checks if the file is valid and shows a message if not.
+    fileRead(data->file, FILE_PATH, fileSize);
+    for(u32 i = 0; i < 16; i++) data->random[i] = REG_PRNG;
 
     info->dataCodeSet.size += newCodeSize - codeSize;
     info->dataCodeSet.phyRegionSize = (info->dataCodeSet.size + 0xFFF) >> 12;

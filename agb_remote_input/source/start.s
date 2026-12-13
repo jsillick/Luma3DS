@@ -32,7 +32,9 @@
     .ascii "AGBR"
     .word __load_start__    @ Where Luma must put this.
     .word __run_start__     @ Where everything runs. All other addresses are relative to this.
-    .word __run_end__
+.global g_runEnd
+g_runEnd:
+    .word __run_limit__     @ Luma changes this to the end of the file it has loaded.
     .word __data_block__    @ Everything up to here must be cleared.
     .word agbInputHook      @ Thumb, bit 0 set.
     .word agbInitHook       @ Same. But this one is called at the load address.
@@ -60,7 +62,7 @@ agbInitHook:
     push {r0-r5, lr}
     ldr r0, =__run_start__
     ldr r1, =__load_start__
-    ldr r2, =__run_end__
+    ldr r2, [r1, #12]       @ End of the file.
 copyLoop:
     ldr r3, [r1], #4
     str r3, [r0], #4

@@ -24,7 +24,6 @@
 *         reasonable ways as different from the original version.
 */
 
-#include <stdlib.h>
 #include <string.h>
 #include "types.h"
 
@@ -68,58 +67,4 @@ int memcmp(const void *a, const void *b, size_t size)
         if(a8[i] != b8[i]) return a8[i] - b8[i];
 
     return 0;
-}
-
-void *memchr(const void *data, int val, size_t size)
-{
-    const u8 *data8 = (const u8 *)data;
-    for(size_t i = 0; i < size; i++)
-        if(data8[i] == (u8)val) return (void *)&data8[i];
-
-    return NULL;
-}
-
-size_t strlen(const char *str)
-{
-    size_t size = 0;
-    while(str[size] != 0) size++;
-
-    return size;
-}
-
-int strncmp(const char *a, const char *b, size_t size)
-{
-    for(size_t i = 0; i < size; i++)
-        if(a[i] != b[i] || a[i] == 0) return (u8)a[i] - (u8)b[i];
-
-    return 0;
-}
-
-int strcmp(const char *a, const char *b)
-{
-    return strncmp(a, b, SIZE_MAX);
-}
-
-char *strchr(const char *str, int c)
-{
-    for(; *str != (char)c; str++)
-        if(*str == 0) return NULL;
-
-    return (char *)str;
-}
-
-static alignas(8) u8 heap[0x8000];
-static bool heapUsed = false;
-
-void *malloc(size_t size)
-{
-    if(heapUsed || size > sizeof(heap)) return NULL;
-    heapUsed = true;
-
-    return heap;
-}
-
-void free(void *ptr)
-{
-    if(ptr != NULL) heapUsed = false;
 }

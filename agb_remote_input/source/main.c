@@ -29,70 +29,69 @@
 
     This runs inside of AgbBg, the only process on the Arm11 side of AGB_FIRM. Luma's Arm9 code adds it to AgbBg
     and hooks the function that sets the GBA button override registers once per frame.
-    Everything else happens in our own low priority thread.
+    Everything about WiFi is in GBAREMOTE.BIN, which users make themselves. It runs in our own low priority thread.
+    See https://github.com/jsillick/ds-remote-input
 */
 
 #include "types.h"
 #include "svc.h"
 #include "agb_bg.h"
+#include "data_block.h"
 #include "message.h"
-#include "arm11/drivers/timer.h"
-#include "arm11/wifi/ar6k_boot.h"
-#include "arm11/wifi/input_redirection.h"
-#include "arm11/wifi/wifi.h"
+#include "remote_input_arm11.h"
 
 // The lowest. The default for threads in AgbBg is 0x30 and the kernel doesn't switch between threads with the same
 // priority on its own, so we would block them while waiting for the hardware.
 #define THREAD_PRIORITY  (0x3F)
 #define THREAD_CORE      (-2)   // Default of the process.
-#define UPDATE_MS        (5u)
-#define RETRY_MS         (5000u)
+#define RUN_US           (10000u)
+#define UPDATE_NS        (5000000ll)
+#define CONNECT_NS       (1000000ll)
+
+// AgbBg gets 0x10100000-0x10500000 mapped here by the AGB_FIRM kernel, accessible from user mode.
+#define IO_COMMON_BASE   (0x1EC00000u)
 
 // Don't slow down the start of the game.
 #define THREAD_START_FRAME  (300u) // ~5 seconds.
 
-static alignas(8) u8 threadStack[0x4000];
+// Values for DsrShared.error.
+#define ERR_NOT_FOUND    (9u)
+#define ERR_SECURITY     (10u)
+
+static alignas(8) u8 threadStack[0x1000]; // The code in the file has its own.
 
 // Written by our thread and read by the hook. The hook resets the last 2.
 static vu16 remotePressed = 0;
 static vu8 remoteHome = 0;
 static vu8 remotePower = 0;
 
-static u32 getMs(void)
+extern const vu32 g_runEnd; // Filled in by Luma. See start.s
+
+static u32 getTicks(void)
 {
-    return (u32)(svcGetSystemTick() / TICKS_PER_MS);
+    return (u32)svcGetSystemTick();
 }
 
-static u32 runConnection(void)
+// Returns NULL if the file is not valid.
+static const RiApi *startFile(void)
 {
-    u32 last = getMs();
-    while(true)
-    {
-        TIMER_sleepMs(UPDATE_MS);
+    const RiHeader *header = (const RiHeader *)__data_block__.file;
+    if(header->magic != RI_MAGIC || header->version != RI_VERSION || header->size != g_runEnd - (u32)header) return NULL;
 
-        const u32 now = getMs();
+    RiHost host = {.ioBase = IO_COMMON_BASE, .getTicks = getTicks, .ticksPerMs = TICKS_PER_MS};
+    for(u32 i = 0; i < 16; i++) host.random[i] = __data_block__.random[i];
 
-        // WiFi turns itself off and releases all buttons on errors.
-        const u32 res = wifiUpdate(now - last);
-        last = now;
-
-        remotePressed = inputRedirectionGetPressed();
-        if(inputRedirectionHomePressed()) remoteHome = 1;
-        if(inputRedirectionPowerPressed()) remotePower = 1;
-        if(res != 0) return res;
-    }
+    const RiStartFunc start = (RiStartFunc)((u32)header + header->startOffset);
+    return start(&host);
 }
 
-static void showConnected(void)
+static void showConnected(const DsrShared *s)
 {
-    const u8 *ip = wifiGetIp();
-    if(ip == NULL) return;
-
     char text[16];
     char *out = text;
     for(u32 i = 0; i < 4; i++)
     {
-        const u32 num = ip[i];
+        const u32 num = s->ip[i];
         if(i != 0) *out++ = '.';
         if(num >= 100) *out++ = '0' + num / 100;
         if(num >= 10) *out++ = '0' + num / 10 % 10;
@@ -103,15 +102,15 @@ static void showConnected(void)
     messageShow("Wi-Fi connected", text);
 }
 
-static void showFailed(u32 res)
+static void showFailed(u32 error)
 {
     const char *text;
-    switch(res)
+    switch(error)
     {
-        case WIFI_ERR_CONFIG:    text = "Check wifi.ini"; break;
-        case WIFI_ERR_SECURITY:  text = "Needs WPA2 (AES)"; break;
-        case AR6K_ERR_FW_FILE:   text = "Check wifi_fw.bin"; break;
-        case WIFI_ERR_NOT_FOUND: text = "Network not found"; break;
+        case DSR_ERR_NO_CONFIG:
+        case RI_ERR_NO_FIRMWARE: text = "Check GBAREMOTE.BIN"; break;
+        case ERR_SECURITY:       text = "Needs WPA2 (AES)"; break;
+        case ERR_NOT_FOUND:      text = "Network not found"; break;
         default:                 text = "Trying again...";
     }
 
@@ -122,29 +121,45 @@ static void threadMain(void *arg)
 {
     (void)arg;
 
-    bool failed = false;
-    while(wifiIsConfigured())
+    const RiApi *api = startFile();
+    if(api == NULL)
     {
-        u32 res = wifiStart();
-        if(res == 0)
-        {
-            failed = false;
-            showConnected();
-            res = runConnection();
-        }
-        else if(!failed)
-        {
-            // Only once and not for each new try.
-            failed = true;
-            showFailed(res);
-        }
-
-        // Trying again doesn't help with these.
-        if(res == WIFI_ERR_CONFIG || res == WIFI_ERR_SECURITY || res == AR6K_ERR_FW_FILE) break;
-        TIMER_sleepMs(RETRY_MS);
+        messageShow("Remote input", "GBAREMOTE.BIN not valid");
+        svcExitThread();
     }
 
-    svcExitThread();
+    const DsrShared *s = api->shared;
+    bool connected = false, failed = false;
+    u32 failures = 0, home = 0, power = 0;
+    while(true)
+    {
+        api->run(RUN_US);
+
+        // It turns WiFi off, releases all buttons and tries again on errors.
+        remotePressed = s->pressed & 0x3FFu;
+        if(s->home != home) remoteHome = 1;
+        if(s->power != power) remotePower = 1;
+        home  = s->home;
+        power = s->power;
+
+        const bool wasConnected = connected;
+        connected = s->connected != 0;
+        if(connected && !wasConnected)
+        {
+            failed = false;
+            showConnected(s);
+        }
+        // Only once and not for each new try. Also not if the connection was just lost.
+        else if((s->failures != failures || s->stopped) && !wasConnected && !failed)
+        {
+            failed = true;
+            showFailed(s->error);
+        }
+        failures = s->failures;
+
+        if(s->stopped) svcExitThread(); // Trying again doesn't help.
+        svcSleepThread(connected ? UPDATE_NS : CONNECT_NS);
+    }
 }
 
 // Called once per frame by AgbBg just before it uses the pad state and events. Must return quickly.

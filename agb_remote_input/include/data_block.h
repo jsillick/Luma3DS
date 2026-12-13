@@ -31,12 +31,9 @@
 // Everything we need from the SD card. Keep in sync with arm9/source/agb_remote_input.c
 typedef struct
 {
-    u32 iniSize;    // 0 if the file doesn't exist.
-    u32 fwSize;     // Same.
-    u32 random[14]; // From the hardware generator.
-    char ini[1024]; // wifi.ini
-    u8 fw[];        // wifi_fw.bin
+    u32 random[16]; // From the hardware generator.
+    u8 file[];      // GBAREMOTE.BIN. Contains code. See remote_input_arm11.h
 } DataBlock;
-static_assert(sizeof(DataBlock) == 64 + 1024, "Error: DataBlock has the wrong size!");
+static_assert(sizeof(DataBlock) == 64, "Error: DataBlock has the wrong size!");
 
 extern DataBlock __data_block__;

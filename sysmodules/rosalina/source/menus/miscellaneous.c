@@ -331,7 +331,7 @@ void MiscellaneousMenu_InputRedirection(void)
             if(res == 0)
                 Draw_DrawString(10, 30, COLOR_WHITE, "Starting InputRedirection... OK.\n\n"
                                 "It will also work in a GBA game launched while it\n"
-                                "is running, if /luma/wifi.ini is set up.");
+                                "is running, if GBAREMOTE.BIN is on the SD card.");
             else
                 Draw_DrawString(10, 30, COLOR_WHITE, buf);
         }

@@ -23,10 +23,9 @@ SECTIONS
     .data   : { *(.data*) . = ALIGN(4); }
     .bss (NOLOAD) : ALIGN(32) { *(.bss*) *(COMMON) . = ALIGN(32); }
 
-    /* Files from the SD card. See arm9/source/agb_remote_input.c */
+    /* Random numbers and GBAREMOTE.BIN. Needs up to everything that is left. See arm9/source/agb_remote_input.c */
     __data_block__ = .;
-    __run_end__ = __data_block__ + 64 + 1024 + 0x8000;
-    ASSERT(__run_end__ <= __run_limit__, "Error: Doesn't fit into AXIWRAM!")
+    ASSERT(__data_block__ + 0x10000 <= __run_limit__, "Error: Not enough space in AXIWRAM!")
 
     /DISCARD/ : { *(.ARM.exidx*) *(.ARM.extab*) *(.comment) }
 }
