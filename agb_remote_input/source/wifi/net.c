@@ -49,6 +49,7 @@
 #define OPT_MESSAGE_TYPE    (53u)
 #define OPT_SERVER_ID       (54u)
 #define OPT_PARAMETERS      (55u)
+#define OPT_CLIENT_ID       (61u)
 #define OPT_END             (255u)
 
 #define RETRY_MS            (2000u)
@@ -230,8 +231,12 @@ static u8* addOption(u8 *const out, const u8 type, const void *const data, const
 
 static void sendDhcp(const u8 type)
 {
-	static const char hostName[] = "luma3ds";
-	static const u8 parameters[3] = {1, 3, OPT_LEASE_TIME}; // Some servers expect netmask and router in here.
+	// The same as the 3DS system sends. Otherwise some routers think this is another device and the address changes
+	// each time a game is started or closed.
+	static const char hostName[] = "Nintendo 3DS";
+	static const u8 parameters[6] = {1, 3, 6, 15, 28, 33};
+	u8 clientId[7] = {1}; // Ethernet.
+	memcpy(&clientId[1], g_net.mac, 6);
 
 	u8 packet[400] = {0};
 	Udp *const udp = (Udp*)&packet[sizeof(Ip)];
@@ -247,11 +252,9 @@ static void sendDhcp(const u8 type)
 	if(renew) memcpy(dhcp->clientIp, g_net.ip, 4);
 
 	u8 *opt = addOption(dhcp->options, OPT_MESSAGE_TYPE, &type, 1);
-	if(type == DHCP_REQUEST && !renew)
-	{
-		opt = addOption(opt, OPT_REQUESTED_IP, g_net.ip, 4);
-		opt = addOption(opt, OPT_SERVER_ID, g_net.serverId, 4);
-	}
+	if(type == DHCP_REQUEST && !renew) opt = addOption(opt, OPT_SERVER_ID, g_net.serverId, 4);
+	opt = addOption(opt, OPT_CLIENT_ID, clientId, sizeof(clientId));
+	if(type == DHCP_REQUEST && !renew) opt = addOption(opt, OPT_REQUESTED_IP, g_net.ip, 4);
 	opt = addOption(opt, OPT_HOST_NAME, hostName, sizeof(hostName) - 1);
 	opt = addOption(opt, OPT_PARAMETERS, parameters, sizeof(parameters));
 	*opt++ = OPT_END;
