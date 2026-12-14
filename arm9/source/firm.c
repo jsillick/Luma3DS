@@ -542,7 +542,8 @@ static void mergeSection0(FirmwareType firmType, u32 firmVersion, bool loadFromS
         if (isStockTwlBg)
         {
             patchTwlBg(copyRes.codeDstAddr, copyRes.codeSize);
-            addTwlRemoteInput(copyRes.codeDstAddr, copyRes.codeSize);
+            addTwlRemoteInput(copyRes.codeDstAddr, copyRes.codeSize,
+                              (configData.mcuConfigFlags & MCUCFG_FLAG_INPUT_REDIRECTION) != 0);
         }
 
         if (isStockAgbBg)

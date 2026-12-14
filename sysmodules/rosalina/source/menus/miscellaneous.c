@@ -321,7 +321,7 @@ void MiscellaneousMenu_InputRedirection(void)
                 {
                     miscellaneousMenu.items[2].title = "Stop InputRedirection";
 
-                    // Tell arm9 to also enable it in GBA games. Not cleared when Rosalina stops it because of a firmlaunch.
+                    // Tell arm9 to also enable it in GBA and DS games. Not cleared when Rosalina stops it because of a firmlaunch.
                     LumaConfig_SetMcuConfigFlags(MCUCFG_FLAG_INPUT_REDIRECTION, MCUCFG_FLAG_INPUT_REDIRECTION);
                 }
 
@@ -330,8 +330,9 @@ void MiscellaneousMenu_InputRedirection(void)
 
             if(res == 0)
                 Draw_DrawString(10, 30, COLOR_WHITE, "Starting InputRedirection... OK.\n\n"
-                                "It will also work in a GBA game launched while it\n"
-                                "is running, if GBAREMOTE.BIN is on the SD card.");
+                                "It will also work in GBA and DS games launched\n"
+                                "while it is running, if GBAREMOTE.BIN or\n"
+                                "DSREMOTE.BIN is on the SD card.");
             else
                 Draw_DrawString(10, 30, COLOR_WHITE, buf);
         }

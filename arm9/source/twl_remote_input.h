@@ -28,6 +28,8 @@
 
 #include "types.h"
 
+// enabled: InputRedirection was running in Rosalina when the game was launched. If not, this only creates DSREMOTE.OFF for
+// nds-bootstrap.
 // Adds DSREMOTE.BIN from the SD card to the DS launcher inside of the decompressed TwlBg. Changes nothing without this
 // file or if the launcher is another version. The game starts normally if the file is invalid.
-void addTwlRemoteInput(u8 *code, u32 codeSize);
+void addTwlRemoteInput(u8 *code, u32 codeSize, bool enabled);

@@ -40,6 +40,8 @@
 // In the root of the SD card because nds-bootstrap uses the same file. Users make it themselves with the tools of
 // https://github.com/jsillick/ds-remote-input
 #define FILE_PATH            "/DSREMOTE.BIN"
+// Tells nds-bootstrap that it must not load it. It can't see the setting of Rosalina.
+#define OFF_FILE_PATH        "/DSREMOTE.OFF"
 
 #define LAUNCHER_SIZE        0xB9400
 #define ARM7_OFFSET          0x2A000
@@ -102,10 +104,19 @@ static u8 *findLauncher(u8 *code, u32 codeSize)
     return memcmp(hash, launcherHash, sizeof(hash)) == 0 ? launcher : NULL;
 }
 
-void addTwlRemoteInput(u8 *code, u32 codeSize)
+void addTwlRemoteInput(u8 *code, u32 codeSize, bool enabled)
 {
     const u32 fileSize = getFileSize(FILE_PATH);
     if(fileSize == 0) return;
+
+    bool offFileExists = getFileSize(OFF_FILE_PATH) != 0;
+    if(!enabled)
+    {
+        static const char text[] = "InputRedirection was off when the last DS(i) game was started.\r\n";
+        if(!offFileExists) fileWrite(text, OFF_FILE_PATH, sizeof(text) - 1);
+        return;
+    }
+    if(offFileExists) fileDelete(OFF_FILE_PATH);
 
     u8 *launcher = findLauncher(code, codeSize);
     if(launcher == NULL) return;
