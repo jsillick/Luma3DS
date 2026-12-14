@@ -31,6 +31,7 @@
 #include "exceptions.h"
 #include "patches.h"
 #include "agb_remote_input.h"
+#include "twl_remote_input.h"
 #include "memory.h"
 #include "cache.h"
 #include "emunand.h"
@@ -539,7 +540,10 @@ static void mergeSection0(FirmwareType firmType, u32 firmVersion, bool loadFromS
         CopyKipResult copyRes = copyKip(dst, moduleList[i].src, maxModuleSize, isStockTwlBg || isStockAgbBg);
 
         if (isStockTwlBg)
+        {
             patchTwlBg(copyRes.codeDstAddr, copyRes.codeSize);
+            addTwlRemoteInput(copyRes.codeDstAddr, copyRes.codeSize);
+        }
 
         if (isStockAgbBg)
         {
