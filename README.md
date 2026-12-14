@@ -93,16 +93,6 @@ Remote input and the game need the same Wi-Fi hardware, so only one of them can 
 
 To use these features, close the game, stop InputRedirection in Rosalina and start the game again.
 
-### Tests
-
-The tests run on the PC and need CMake, Python 3 and GCC. They contain nothing from Nintendo and don't need a console. Build Luma3DS first, otherwise one of them is skipped.
-
-```sh
-cmake -S remote_input/tests -B /tmp/remote_input_tests
-cmake --build /tmp/remote_input_tests
-ctest --test-dir /tmp/remote_input_tests --output-on-failure
-```
-
 ## Components
 
 Luma3DS consists of multiple components. While the code style within each component is mostly consistent, these components have been written over many years and may not reflect how maintainers would write new code in new components/projects:
