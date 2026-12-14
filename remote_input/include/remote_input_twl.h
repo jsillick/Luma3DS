@@ -5,6 +5,7 @@
     TwlBg contains Nintendo's DS program that loads a game, turns off everything DS games don't have and then jumps to the
     game on both processors. arm9/source/twl_remote_input.c has to
     - put DslFile, our program and the firmware ("the file") into this program so that its first byte gets loaded to DSL_FILE_ADDR,
+    - set the sizes and the sum in DslInfo of our program, see ds_remote.h,
     - replace its first ARM7 instruction (DSL_ARM7_START) by a jump to boot,
     - change the end of it: Both processors jump to DSL_ARM7_ENTRY or DSL_ARM9_ENTRY before they write SCFG_EXT. r6: The
       value they would write, r10: Bit 31 is set if they would not write it, r11: address of the game, lr: The position

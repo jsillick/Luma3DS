@@ -73,6 +73,7 @@ static u32 g_saveTimer;
 static bool g_keysWritten = false;
 static DsrMenu g_menu;
 
+// The rest is set by arm9/source/twl_remote_input.c.
 __attribute__((section(".info"), used)) DslInfo g_info =
 {
 	.magic = DSL_MAGIC,
@@ -84,19 +85,14 @@ static u32 calcSum(void)
 	return dsrCalcSum((const DsrHeader*)__run_start__);
 }
 
-// Called by launcher.s after it has copied us here. firmware: In the file, at any address.
-void launcherInstall(const u8 *const firmware, const u32 size)
+// Called by launcher.s after it has copied us and the firmware here.
+void launcherInstall(void)
 {
-	memcpy(__run_end__, firmware, size);
-	g_info.coreSize     = (u32)__data_end__ - (u32)__run_start__;
-	g_info.firmwareSize = size;
-
 	static const u32 entries[2] = {DSL_ARM7_ENTRY, DSL_ARM9_ENTRY};
 	((vu32*)entries[0])[0] = LDR_PC;
 	((vu32*)entries[0])[1] = (u32)launcherArm7;
 	((vu32*)entries[1])[0] = LDR_PC;
 	((vu32*)entries[1])[1] = (u32)launcherArm9;
-	g_info.sum = calcSum();
 }
 
 static void waitLines(u32 lines)

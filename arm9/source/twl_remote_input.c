@@ -125,11 +125,16 @@ void addTwlRemoteInput(u8 *code, u32 codeSize, bool enabled)
     file->firmwareSize = firmwareSize;
     file->unused = 0;
 
-    const struct
+    struct
     {
         DsrHeader core;
         DslInfo info;
-    } *header = (const void *)program;
+    } *header = (void *)program;
+    // Not done by the program itself because it doesn't have the time, see launcher.s.
+    header->info.coreSize = programSize;
+    header->info.firmwareSize = firmwareSize;
+    header->info.sum = dsrCalcSumAt(&header->core, (const u32 *)(program + programSize));
+
     const u32 bootOffset = header->info.boot - header->core.startAddr;
     const u32 fileSize = sizeof(DslFile) + programSize + firmwareSize;
     memset(extra, 0, 4);

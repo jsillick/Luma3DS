@@ -10,7 +10,17 @@
 #define ARM7_MEM    0x0380F600 @ Nintendo's last code was at both. DS games don't expect anything there.
 #define ARM9_MEM    0x023FEE00
 
-@ Runs where the file was loaded, before Nintendo's code. No stack yet. Must be near the header because of the adr.
+@ Copies r3 (end) - r2 bytes from r0 to r2. May copy up to 28 bytes more. Changes r4-r11.
+.macro copyBlocks
+1:  ldmia r0!, {r4-r11}
+    stmia r2!, {r4-r11}
+    cmp r2, r3
+    blo 1b
+.endm
+
+@ Runs where the file was loaded, before Nintendo's code. The ARM9 has already started its part of the program and may use
+@ this memory soon. So this must be fast and continue in our own memory. No stack yet. Must be near the header because of
+@ the adr.
     .section .boot, "ax", %progbits
     .global launcherBoot
 launcherBoot:
@@ -22,13 +32,19 @@ launcherBoot:
     ldr r2, =__run_start__
     sub r1, r1, r2
     sub r0, r0, r1              @ The program in the file
-    ldr r3, [r0, #-12]          @ coreSize
-    ldr r4, [r0, #-8]           @ firmwareSize
-    add r3, r2, r3
-1:  ldr r1, [r0], #4
-    str r1, [r2], #4
-    cmp r2, r3
-    blo 1b
+    ldr r12, [r0, #-12]         @ coreSize
+    ldr lr, [r0, #-8]           @ firmwareSize
+    add r1, r0, r12             @ The firmware behind it
+    add r3, r2, r12
+    copyBlocks
+    mov r0, r1
+    ldr r2, =__run_end__
+    add r3, r2, lr
+    copyBlocks
+    ldr pc, =bootCopied
+
+bootCopied:
+    ldr r2, =__data_end__
     ldr r3, =__run_end__
     mov r1, #0
 2:  cmp r2, r3
@@ -36,7 +52,6 @@ launcherBoot:
     blo 2b
 
     ldr sp, =ARM7_STACK
-    mov r1, r4
     ldr r2, =launcherInstall
     mov lr, pc
     bx r2
