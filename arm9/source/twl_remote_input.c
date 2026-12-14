@@ -58,9 +58,9 @@ static const u8 launcherHash[SHA_256_HASH_SIZE] = {
 };
 
 // This code is encrypted with AES-CTR. So we can change bits without decrypting it: xor is the old xor the new value.
-// Both processors get the same changes: DS games jump to us before SCFG_EXT gets written. Nintendo clears bits 14-15 of
-// the value for DS games because they only get 4 MB. We only clear bit 15 to recognize them. All others have it set.
-// Nothing else changes for them, for example for DSi games and nds-bootstrap.
+// Both processors get the same changes: They jump to us before SCFG_EXT gets written. Nintendo clears bits 14-15 of the
+// value for DS games because they only get 4 MB. We only clear bit 15 to recognize them. All others have it set, for
+// example DSi games and nds-bootstrap. For them our file returns to the instruction after the jump.
 static const struct
 {
     u32 offset;
@@ -71,7 +71,7 @@ static const struct
     {0x07368, 0xEE87603F}, // bl waitForArm7
     {0x0736C, 0x08A00031}, // bl sendToArm7
     {0x07370, 0x08160937}, // tst r6, #0x8000
-    {0x07374, 0xE8A0F6FE}, // moveq pc, #0x0D100000
+    {0x07374, 0x08A0F6FE}, // mov pc, #0x0D100000
     {0x07378, 0x02BAE109}, // tst r10, #0x80000000
     {0x0737C, 0xEC9A7FF7}, // streq r6, [r7, #8] (SCFG_EXT)
     {0x07380, 0x02FEE00B}, // mov lr, r11
@@ -83,7 +83,7 @@ static const struct
     // ARM7, 0x037A3C84
     {0xA5888, 0x081A013E}, // bl waitForArm9
     {0xA588C, 0xE691690A}, // tst r6, #0x8000
-    {0xA5890, 0xE8A0F437}, // moveq pc, #0x0D000000
+    {0xA5890, 0x08A0F437}, // mov pc, #0x0D000000
     {0xA5894, 0x02BAE109}, // tst r10, #0x80000000
     {0xA5898, 0xEC9A7FF7}, // streq r6, [r7, #8] (SCFG_EXT)
     {0xA589C, 0x02FEE00B}, // mov lr, r11
