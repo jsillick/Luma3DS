@@ -29,8 +29,7 @@
 
     This runs inside of AgbBg, the only process on the Arm11 side of AGB_FIRM. Luma's Arm9 code adds it to AgbBg
     and hooks the function that sets the GBA button override registers once per frame.
-    Everything about WiFi is in GBAREMOTE.BIN, which users make themselves. It runs in our own low priority thread.
-    See https://github.com/jsillick/ds-remote-input
+    Everything about WiFi is in a separate program, see remote_input/. It runs in our own low priority thread.
 */
 
 #include "types.h"
@@ -58,7 +57,7 @@
 #define ERR_NOT_FOUND    (9u)
 #define ERR_SECURITY     (10u)
 
-static alignas(8) u8 threadStack[0x1000]; // The code in the file has its own.
+static alignas(8) u8 threadStack[0x1000]; // The Wi-Fi code has its own.
 
 // Written by our thread and read by the hook. The hook resets the last 2.
 static vu16 remotePressed = 0;
@@ -72,10 +71,10 @@ static u32 getTicks(void)
     return (u32)svcGetSystemTick();
 }
 
-// Returns NULL if the file is not valid.
-static const RiApi *startFile(void)
+// Returns NULL if the Wi-Fi code is not valid.
+static const RiApi *startWifiCode(void)
 {
-    const RiHeader *header = (const RiHeader *)__data_block__.file;
+    const RiHeader *header = (const RiHeader *)__data_block__.wifiCode;
     if(header->magic != RI_MAGIC || header->version != RI_VERSION || header->size != g_runEnd - (u32)header) return NULL;
 
     RiHost host = {.ioBase = IO_COMMON_BASE, .getTicks = getTicks, .ticksPerMs = TICKS_PER_MS};
@@ -107,8 +106,8 @@ static void showFailed(u32 error)
     const char *text;
     switch(error)
     {
-        case DSR_ERR_NO_CONFIG:
-        case RI_ERR_NO_FIRMWARE: text = "Check GBAREMOTE.BIN"; break;
+        case DSR_ERR_NO_CONFIG:  text = "No WPA2 network saved"; break;
+        case RI_ERR_NO_FIRMWARE: text = "No Wi-Fi firmware"; break;
         case ERR_SECURITY:       text = "Needs WPA2 (AES)"; break;
         case ERR_NOT_FOUND:      text = "Network not found"; break;
         default:                 text = "Trying again...";
@@ -121,10 +120,10 @@ static void threadMain(void *arg)
 {
     (void)arg;
 
-    const RiApi *api = startFile();
+    const RiApi *api = startWifiCode();
     if(api == NULL)
     {
-        messageShow("Remote input", "GBAREMOTE.BIN not valid");
+        messageShow("Remote input", "Wi-Fi code not valid");
         svcExitThread();
     }
 

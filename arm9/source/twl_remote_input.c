@@ -31,6 +31,7 @@
 #include "crypto.h"
 #include "fs.h"
 #include "wifi_firmware.h"
+#include "wifi_settings.h"
 #include "twl_remote_input_bin.h"
 
 /*
@@ -38,11 +39,6 @@
     the Wi-Fi chip of the 3DS, and then jumps to the game on both processors. We add our program (remote_input/) to it and make it jump there
     instead, see remote_input_twl.h. Process9 doesn't check signatures or hashes of the launcher.
 */
-
-// Written by Rosalina when input redirection gets started: The address of the console, 4 bytes. In the folder of Luma.
-#define IP_FILE_PATH         "input_redirection_ip.bin"
-// In front of the address that the program asks the router for, see remote_input/include/wifi/net.h
-#define IP_MAGIC             "DSRWANTEDIP4"
 
 // Only for nds-bootstrap with its own remote input. It must not load its file if input redirection is off, but it can't see
 // the setting of Rosalina.
@@ -118,16 +114,6 @@ static void updateOffFile(bool enabled)
     static const char text[] = "InputRedirection was off when the last DS(i) game was started.\r\n";
     if(enabled && exists) fileDelete(OFF_FILE_PATH);
     else if(!enabled && !exists) fileWrite(text, OFF_FILE_PATH, sizeof(text) - 1);
-}
-
-// The router should give games the same address as the system. Without the file it chooses one.
-static void setWantedIp(u8 *program, u32 size)
-{
-    u8 ip[4];
-    if(fileRead(ip, IP_FILE_PATH, sizeof(ip)) != sizeof(ip)) return;
-
-    u8 *pos = memsearch(program, IP_MAGIC, size, sizeof(IP_MAGIC) - 1);
-    if(pos != NULL) memcpy(pos + sizeof(IP_MAGIC) - 1, ip, sizeof(ip));
 }
 
 void addTwlRemoteInput(u8 *code, u32 codeSize, bool enabled)

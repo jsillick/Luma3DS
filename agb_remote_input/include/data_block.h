@@ -28,11 +28,11 @@
 
 #include "types.h"
 
-// Everything we need from the SD card. Keep in sync with arm9/source/agb_remote_input.c
+// Everything that Luma adds when a game starts. Keep in sync with arm9/source/agb_remote_input.c
 typedef struct
 {
     u32 random[16]; // From the hardware generator.
-    u8 file[];      // GBAREMOTE.BIN. Contains code. See remote_input_arm11.h
+    u8 wifiCode[];  // See remote_input/include/remote_input_arm11.h
 } DataBlock;
 static_assert(sizeof(DataBlock) == 64, "Error: DataBlock has the wrong size!");
 

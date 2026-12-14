@@ -29,9 +29,13 @@
 #include "memory.h"
 #include "strings.h"
 #include "fmt.h"
+#include "wifi_firmware.h"
+#include "wifi_settings.h"
+#include "../../remote_input/include/remote_input_arm11.h"
 #include "agb_remote_input_bin.h"
+#include "agb_wifi_bin.h"
 
-// See agb_remote_input/ for the code that this adds to AgbBg.
+// See agb_remote_input/ for the code that this adds to AgbBg, and remote_input/ for the Wi-Fi code that it calls.
 
 #define PAYLOAD_MAGIC    0x52424741 // "AGBR"
 #define FAST_MEM_ADDR    0x100000 // AgbBg copies some of its code here on start.
@@ -60,16 +64,36 @@ typedef struct
 typedef struct
 {
     u32 random[16];
-    u8 file[];
+    u8 wifiCode[];
 } DataBlock;
 
-// In the root of the SD card because other programs use the same file. Users make it themselves with the tools of
-// https://github.com/jsillick/ds-remote-input
-#define FILE_PATH        "/GBAREMOTE.BIN"
+// In FCRAM, behind what wifi_firmware.c uses.
+#ifndef WIFI_CODE_ADDR
+#define WIFI_CODE_ADDR   ((u8 *)0x22000000)
+#endif
+#define MAX_FIRMWARE_SIZE 0x8000u
 
-bool isAgbRemoteInputConfigured(void)
+// The Wi-Fi code, the networks of the console and the firmware of the Wi-Fi chip. Returns the size, a multiple of 32.
+// Networks or firmware may be missing. The code in AgbBg shows a message then.
+static u32 makeWifiCode(void)
 {
-    return getFileSize(FILE_PATH) != 0;
+    u8 *code = WIFI_CODE_ADDR;
+    memcpy(code, agb_wifi_bin, agb_wifi_bin_size);
+    RiHeader *header = (RiHeader *)code;
+    if(header->magic != RI_MAGIC || header->version != RI_VERSION || header->dataOffset < agb_wifi_bin_size) return 0;
+
+    memset(code + agb_wifi_bin_size, 0, header->dataOffset - agb_wifi_bin_size);
+    setWantedIp(code, agb_wifi_bin_size);
+
+    RiData *data = (RiData *)(code + header->dataOffset);
+    readWifiNetworks(data->networks);
+    data->firmwareSize = readWifiFirmware(data->firmware, MAX_FIRMWARE_SIZE);
+
+    u32 size = header->dataOffset + sizeof(RiData) + data->firmwareSize;
+    memset(code + size, 0, 32);
+    size = (size + 31) & ~31;
+    header->size = size;
+    return size;
 }
 
 // Parameters in the startup code for copying a part of the code to AXIWRAM and clearing the memory behind it.
@@ -120,11 +144,10 @@ u32 addAgbRemoteInput(Cxi *cxi, u8 *code, u32 codeSize, u32 maxSize)
     u32 baseAddr = info->textCodeSet.address;
     u32 payloadOffset = header->loadAddr - baseAddr;
     u32 dataBlockOffset = payloadOffset + header->dataBlock - header->runAddr;
-    u32 fileSize = getFileSize(FILE_PATH);
-    u32 maxFileSize = header->runEnd - header->dataBlock - sizeof(DataBlock);
-    if(fileSize == 0 || fileSize > maxFileSize) return 0;
-    fileSize = (fileSize + 31) & ~31;
-    u32 newCodeSize = (dataBlockOffset + sizeof(DataBlock) + fileSize + 0x1FF) & ~0x1FF;
+    u32 wifiSize = makeWifiCode();
+    u32 maxWifiSize = header->runEnd - header->dataBlock - sizeof(DataBlock);
+    if(wifiSize == 0 || wifiSize > maxWifiSize) return 0;
+    u32 newCodeSize = (dataBlockOffset + sizeof(DataBlock) + wifiSize + 0x1FF) & ~0x1FF;
 
     if(header->magic != PAYLOAD_MAGIC || payloadOffset < codeSize + info->bssSize ||
        newCodeSize > maxSize - (u32)(code - (u8 *)cxi)) return 0;
@@ -197,7 +220,7 @@ u32 addAgbRemoteInput(Cxi *cxi, u8 *code, u32 codeSize, u32 maxSize)
     memset(code + codeSize, 0, newCodeSize - codeSize);
     memcpy(code + payloadOffset, agb_remote_input_bin, agb_remote_input_bin_size);
     PayloadHeader *newHeader = (PayloadHeader *)(code + payloadOffset);
-    newHeader->runEnd = header->dataBlock + sizeof(DataBlock) + fileSize;
+    newHeader->runEnd = header->dataBlock + sizeof(DataBlock) + wifiSize;
     newHeader->initOriginal = initOriginal;
     newHeader->presentOriginal = presentOriginal;
     newHeader->padState = padState;
@@ -206,8 +229,8 @@ u32 addAgbRemoteInput(Cxi *cxi, u8 *code, u32 codeSize, u32 maxSize)
     newHeader->noticeState = noticeState;
 
     DataBlock *data = (DataBlock *)(code + dataBlockOffset);
-    // The code in AgbBg checks if the file is valid and shows a message if not.
-    fileRead(data->file, FILE_PATH, fileSize);
+    memcpy(data->wifiCode, WIFI_CODE_ADDR, wifiSize);
+    memset(WIFI_CODE_ADDR, 0, wifiSize); // Contains the keys of the networks.
     for(u32 i = 0; i < 16; i++) data->random[i] = REG_PRNG;
 
     info->dataCodeSet.size += newCodeSize - codeSize;

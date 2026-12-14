@@ -13,7 +13,7 @@ OUT		:=	bin
 # need 8 byte alignment in this mode (ldrd, strd), which the compiler also uses for pairs of 32 bit values
 ARCH	:=	-march=armv5t -marm -mfloat-abi=soft -mtp=soft
 CFLAGS	:=	-g -std=gnu11 -Wall -Wextra -Werror -O2 $(ARCH) -mno-unaligned-access -ffreestanding \
-			-fno-tree-loop-distribute-patterns -fomit-frame-pointer -ffunction-sections -fdata-sections -Iinclude
+			-fno-tree-loop-distribute-patterns -fomit-frame-pointer -ffunction-sections -fdata-sections -Iinclude -I../remote_input/include
 LDFLAGS	:=	-g $(ARCH) -nostdlib -T linker.ld -Wl,--gc-sections,-Map,$(BUILD)/$(TARGET).map
 
 SOURCES	:=	$(wildcard source/*.c source/*.s)

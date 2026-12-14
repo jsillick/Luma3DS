@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Interface of the ARM11 binary for GBA mode. The state uses the same struct as the ARM7 one.
 //
-// Everybody makes their own GBAREMOTE.BIN with tools/make_gbaremote.py. It contains the code, the networks and the WiFi
-// firmware, so it's the only file the host needs to load. What the host must do:
+// arm9/source/agb_remote_input.c adds the networks and the Wi-Fi firmware, so the result is a single block ("the file").
+// What agb_remote_input/ must do with it:
 //  1. Read the whole file to an address that is a multiple of 32, in memory that is readable, writable and executable.
 //  2. Check magic, version and size.
 //  3. Write back the data cache and invalidate the instruction cache for it.
@@ -27,12 +27,12 @@ typedef struct
 	uint32_t dataOffset;  // Of RiData. At the end of the file if it was not added yet.
 } RiHeader;
 
-// Added by tools/make_gbaremote.py.
+// Added by arm9/source/agb_remote_input.c
 typedef struct
 {
 	DsrNetwork networks[DSR_MAX_NETWORKS];
 	uint32_t firmwareSize;
-	uint8_t firmware[];   // wifi_fw.bin
+	uint8_t firmware[];   // See WifiFirmware in arm9/source/wifi_firmware.c
 } RiData;
 
 typedef struct

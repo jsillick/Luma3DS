@@ -330,9 +330,8 @@ void MiscellaneousMenu_InputRedirection(void)
 
             if(res == 0)
                 Draw_DrawString(10, 30, COLOR_WHITE, "Starting InputRedirection... OK.\n\n"
-                                "It will also work in DS cartridges launched\n"
-                                "while it is running, and in GBA games if\n"
-                                "GBAREMOTE.BIN is on the SD card.");
+                                "It will also work in GBA games and DS cartridges\n"
+                                "launched while it is running.");
             else
                 Draw_DrawString(10, 30, COLOR_WHITE, buf);
         }

@@ -23,7 +23,7 @@ SECTIONS
     .data   : { *(.data*) . = ALIGN(4); }
     .bss (NOLOAD) : ALIGN(32) { *(.bss*) *(COMMON) . = ALIGN(32); }
 
-    /* Random numbers and GBAREMOTE.BIN. Needs up to everything that is left. See arm9/source/agb_remote_input.c */
+    /* Random numbers and the Wi-Fi code. Needs up to everything that is left. See arm9/source/agb_remote_input.c */
     __data_block__ = .;
     ASSERT(__data_block__ + 0x10000 <= __run_limit__, "Error: Not enough space in AXIWRAM!")
 

@@ -29,9 +29,6 @@
 #include "types.h"
 #include "3dsheaders.h"
 
-// Returns true if the user has set this up.
-bool isAgbRemoteInputConfigured(void);
-
 // Adds our code to the decompressed AgbBg and updates the headers. code must point to the .code section inside of cxi.
 // maxSize is the space available for the whole cxi. Returns the new size of the cxi or 0 on errors (nothing is changed).
 u32 addAgbRemoteInput(Cxi *cxi, u8 *code, u32 codeSize, u32 maxSize);
