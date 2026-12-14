@@ -85,7 +85,7 @@ Limits of DS games:
 * It looks for known code in the game. If it doesn't find it, the game starts normally without remote input. There is no message.
 * Cartridges with extra DSi features run in DSi mode. Of these, only Pokémon White and White 2 have been tested.
 * It only works with one version of Nintendo's DS launcher, the one of the tested console. With another one all games start normally.
-* Games that are started from the SD card need the [nds-bootstrap fork](https://github.com/jsillick/nds-bootstrap/tree/remote-input-dsi-mode). It takes the program from the memory where Luma3DS has put it, so it needs no extra files either. There, HOME on the remote opens the in-game menu.
+* Games that are started from the SD card need the [nds-bootstrap fork](https://github.com/jsillick/nds-bootstrap/tree/remote-input-no-files). It takes the program from the memory where Luma3DS has put it, so it needs no extra files either. There, HOME on the remote opens the in-game menu.
 
 ### Wireless features of DS games
 
