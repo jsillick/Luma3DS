@@ -14,13 +14,15 @@
       there.
 
     Everything else is done by the program in the file. If it can't work with a game, the game starts normally.
+
+    The program also stays in memory if a DSi title gets started. nds-bootstrap takes it from there, see DslInfo in
+    ds_remote.h. So it doesn't need any files.
 */
 #pragma once
 
 #include <stdint.h>
 
 #define DSL_FILE_MAGIC  (0x46525344u) // "DSRF"
-#define DSL_MAGIC       (0x334C5344u) // "DSL3"
 
 #define DSL_FILE_ADDR   (0x02700004u)
 #define DSL_ARM7_START  (0x02280200u)
@@ -35,10 +37,3 @@ typedef struct
 	uint32_t firmwareSize;
 	uint32_t unused;
 } DslFile;
-
-// Directly behind DsrHeader (see ds_remote.h) at the start of the program. Older ones have something else there.
-typedef struct
-{
-	uint32_t magic;
-	uint32_t boot;  // Address after loading. Subtract startAddr of DsrHeader for the offset in the program.
-} DslInfo;

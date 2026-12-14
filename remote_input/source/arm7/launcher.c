@@ -57,8 +57,6 @@ extern u32 __run_start__[], __data_end__[], __run_end__[]; // See linker_arm7.ld
 KeysFunc launcherNewKeys;
 u32 launcherKeysReturn;
 
-static u32 g_firmwareSize;
-static u32 g_sum;                        // Of the program and the firmware.
 static bool g_sdk5;
 static bool g_title = false;             // A game in DSi mode.
 static u32 *g_code;                      // Where the game's ARM7 code gets loaded. It runs at + g_toRuntime.
@@ -75,35 +73,30 @@ static u32 g_saveTimer;
 static bool g_keysWritten = false;
 static DsrMenu g_menu;
 
-__attribute__((section(".info"), used)) const DslInfo g_info =
+__attribute__((section(".info"), used)) DslInfo g_info =
 {
 	.magic = DSL_MAGIC,
 	.boot  = (u32)launcherBoot
 };
 
-static u32 addSum(u32 sum, const u32 *const start, const u32 *const end)
-{
-	for(const u32 *ptr = start; ptr < end; ptr++) sum = (sum<<1 | sum>>31) + *ptr;
-	return sum;
-}
-
 static u32 calcSum(void)
 {
-	return addSum(addSum(0, __run_start__, __data_end__), __run_end__, __run_end__ + g_firmwareSize / 4);
+	return dsrCalcSum((const DsrHeader*)__run_start__);
 }
 
 // Called by launcher.s after it has copied us here. firmware: In the file, at any address.
 void launcherInstall(const u8 *const firmware, const u32 size)
 {
 	memcpy(__run_end__, firmware, size);
-	g_firmwareSize = size;
+	g_info.coreSize     = (u32)__data_end__ - (u32)__run_start__;
+	g_info.firmwareSize = size;
 
 	static const u32 entries[2] = {DSL_ARM7_ENTRY, DSL_ARM9_ENTRY};
 	((vu32*)entries[0])[0] = LDR_PC;
 	((vu32*)entries[0])[1] = (u32)launcherArm7;
 	((vu32*)entries[1])[0] = LDR_PC;
 	((vu32*)entries[1])[1] = (u32)launcherArm9;
-	g_sum = calcSum();
+	g_info.sum = calcSum();
 }
 
 static void waitLines(u32 lines)
@@ -309,7 +302,7 @@ static bool usesSdk5(const u32 *const code, const u32 words)
 
 static bool prepare(const u32 *const header)
 {
-	if(calcSum() != g_sum) return false; // Something has overwritten us.
+	if(calcSum() != g_info.sum) return false; // Something has overwritten us.
 
 	u32 *const code = (u32*)header[HEADER_ARM7];
 	const u32 size  = header[HEADER_ARM7SIZE];
@@ -333,7 +326,7 @@ static bool prepare(const u32 *const header)
 	};
 	g_valueBits = g_title ? BIT(4) : 0; // DSi mode, see host.c.
 	g_shared.firmware     = (const u8*)__run_end__;
-	g_shared.firmwareSize = g_firmwareSize;
+	g_shared.firmwareSize = g_info.firmwareSize;
 	if(!g_title) hostUseLauncher();
 	hostInit(&config);
 	if(!hostHasNetworks()) return false;

@@ -40,11 +40,6 @@
     instead, see remote_input_twl.h. Process9 doesn't check signatures or hashes of the launcher.
 */
 
-// Only for nds-bootstrap with its own remote input. It must not load its file if input redirection is off, but it can't see
-// the setting of Rosalina.
-#define BOOTSTRAP_FILE_PATH  "/DSREMOTE.BIN"
-#define OFF_FILE_PATH        "/DSREMOTE.OFF"
-
 #define LAUNCHER_SIZE        0xB9400
 #define ARM7_OFFSET          0x2A000
 // A font for the launcher's own screens. It never shows them when the 3DS starts a game.
@@ -106,19 +101,8 @@ static u8 *findLauncher(u8 *code, u32 codeSize)
     return memcmp(hash, launcherHash, sizeof(hash)) == 0 ? launcher : NULL;
 }
 
-static void updateOffFile(bool enabled)
-{
-    if(getFileSize(BOOTSTRAP_FILE_PATH) == 0) return;
-
-    bool exists = getFileSize(OFF_FILE_PATH) != 0;
-    static const char text[] = "InputRedirection was off when the last DS(i) game was started.\r\n";
-    if(enabled && exists) fileDelete(OFF_FILE_PATH);
-    else if(!enabled && !exists) fileWrite(text, OFF_FILE_PATH, sizeof(text) - 1);
-}
-
 void addTwlRemoteInput(u8 *code, u32 codeSize, bool enabled)
 {
-    updateOffFile(enabled);
     if(!enabled) return;
 
     u8 *launcher = findLauncher(code, codeSize);
