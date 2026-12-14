@@ -189,7 +189,7 @@ typedef struct
 	u8 rsc[8];
 	u8 key[32];
 	u8 flags;            // Bit 0 and 1: Initialize the send and receive packet numbers.
-	u8 mac[6];           // Not in DSiWifi. The firmware in wifi_fw.bin wants this bigger size.
+	u8 mac[6];           // Not in DSiWifi. The firmware of the 3DS wants this bigger size.
 } AddKey;
 static_assert(sizeof(AddKey) == 51, "Error: AddKey has the wrong size!");
 

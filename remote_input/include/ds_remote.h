@@ -41,7 +41,7 @@ typedef struct
 	uint32_t random[16];
 	DsrNetwork networks[DSR_MAX_NETWORKS];
 
-	// Optional wifi_fw.bin. Without it the core restarts what is left in the RAM of the chip.
+	// Optional, made by arm9/source/wifi_firmware.c. Without it the core restarts what is left in the RAM of the chip.
 	const uint8_t *firmware;
 	uint32_t firmwareSize;
 
@@ -142,6 +142,6 @@ typedef struct
 	// by the core then. Older cores don't have DSR_HOST_MAGIC here.
 	uint32_t hostMagic;
 	void (*hostInit)(DsrHostConfig *config); // Call it before the game starts. firmware must already be set.
-	const void *hostStatus;                  // For debugging. See tools/read_ram_dump.py.
+	const void *hostStatus;                  // For debugging.
 	uint32_t hostStatusSize;
 } DsrHeader;
