@@ -316,7 +316,7 @@ void loadHomebrewFirm(u32 pressed)
     launchFirm(wantsScreenInit ? 2 : 1, argv);
 }
 
-static int lzss_decompress(u8 *end)
+int lzss_decompress(u8 *end)
 {
     unsigned int v1; // r1@2
     u8 *v2; // r2@2

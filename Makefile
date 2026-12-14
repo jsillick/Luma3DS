@@ -18,7 +18,7 @@ export HBLDR_DEFAULT_3DSX_TITLE_NAME ?= "hblauncher_loader"
 NAME		:=	$(notdir $(CURDIR))
 REVISION	:=	$(shell git describe --tags --match v[0-9]* --abbrev=8 | sed 's/-[0-9]*-g/-/')
 
-SUBFOLDERS	:=	sysmodules arm11 arm9 k11_extension agb_remote_input
+SUBFOLDERS	:=	sysmodules arm11 arm9 k11_extension agb_remote_input remote_input
 
 .PHONY:	all release clean $(SUBFOLDERS)
 
@@ -41,7 +41,7 @@ boot.firm:	$(SUBFOLDERS)
 	@echo built... $(notdir $@)
 
 # Embeds the output
-arm9: agb_remote_input
+arm9: agb_remote_input remote_input
 
 hbmenu.zip:
 	@curl -sSfL $(shell curl -s https://api.github.com/repos/devkitPro/3ds-hbmenu/releases/latest | grep 'browser_' | cut -d\" -f4) -o $@

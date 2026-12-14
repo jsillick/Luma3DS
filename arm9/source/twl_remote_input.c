@@ -25,22 +25,28 @@
 */
 
 #include "twl_remote_input.h"
-#include "../../agb_remote_input/include/ds_remote.h"
-#include "remote_input_twl.h"
+#include "../../remote_input/include/ds_remote.h"
+#include "../../remote_input/include/remote_input_twl.h"
 #include "memory.h"
 #include "crypto.h"
 #include "fs.h"
+#include "wifi_firmware.h"
+#include "twl_remote_input_bin.h"
 
 /*
     DS mode starts games with a DS program in TwlBg. It turns off everything that DS games shouldn't use, for example
-    the Wi-Fi chip of the 3DS, and then jumps to the game on both processors. We add our file to it and make it jump there
+    the Wi-Fi chip of the 3DS, and then jumps to the game on both processors. We add our program (remote_input/) to it and make it jump there
     instead, see remote_input_twl.h. Process9 doesn't check signatures or hashes of the launcher.
 */
 
-// In the root of the SD card because nds-bootstrap uses the same file. Users make it themselves with the tools of
-// https://github.com/jsillick/ds-remote-input
-#define FILE_PATH            "/DSREMOTE.BIN"
-// Tells nds-bootstrap that it must not load it. It can't see the setting of Rosalina.
+// Written by Rosalina when input redirection gets started: The address of the console, 4 bytes. In the folder of Luma.
+#define IP_FILE_PATH         "input_redirection_ip.bin"
+// In front of the address that the program asks the router for, see remote_input/include/wifi/net.h
+#define IP_MAGIC             "DSRWANTEDIP4"
+
+// Only for nds-bootstrap with its own remote input. It must not load its file if input redirection is off, but it can't see
+// the setting of Rosalina.
+#define BOOTSTRAP_FILE_PATH  "/DSREMOTE.BIN"
 #define OFF_FILE_PATH        "/DSREMOTE.OFF"
 
 #define LAUNCHER_SIZE        0xB9400
@@ -104,38 +110,58 @@ static u8 *findLauncher(u8 *code, u32 codeSize)
     return memcmp(hash, launcherHash, sizeof(hash)) == 0 ? launcher : NULL;
 }
 
+static void updateOffFile(bool enabled)
+{
+    if(getFileSize(BOOTSTRAP_FILE_PATH) == 0) return;
+
+    bool exists = getFileSize(OFF_FILE_PATH) != 0;
+    static const char text[] = "InputRedirection was off when the last DS(i) game was started.\r\n";
+    if(enabled && exists) fileDelete(OFF_FILE_PATH);
+    else if(!enabled && !exists) fileWrite(text, OFF_FILE_PATH, sizeof(text) - 1);
+}
+
+// The router should give games the same address as the system. Without the file it chooses one.
+static void setWantedIp(u8 *program, u32 size)
+{
+    u8 ip[4];
+    if(fileRead(ip, IP_FILE_PATH, sizeof(ip)) != sizeof(ip)) return;
+
+    u8 *pos = memsearch(program, IP_MAGIC, size, sizeof(IP_MAGIC) - 1);
+    if(pos != NULL) memcpy(pos + sizeof(IP_MAGIC) - 1, ip, sizeof(ip));
+}
+
 void addTwlRemoteInput(u8 *code, u32 codeSize, bool enabled)
 {
-    const u32 fileSize = getFileSize(FILE_PATH);
-    if(fileSize == 0) return;
-
-    bool offFileExists = getFileSize(OFF_FILE_PATH) != 0;
-    if(!enabled)
-    {
-        static const char text[] = "InputRedirection was off when the last DS(i) game was started.\r\n";
-        if(!offFileExists) fileWrite(text, OFF_FILE_PATH, sizeof(text) - 1);
-        return;
-    }
-    if(offFileExists) fileDelete(OFF_FILE_PATH);
+    updateOffFile(enabled);
+    if(!enabled) return;
 
     u8 *launcher = findLauncher(code, codeSize);
     if(launcher == NULL) return;
 
-    // fileRead() can only read whole files. If the file is invalid only the font is lost.
+    // Behind 4 empty bytes: DslFile, the program, the firmware of the Wi-Fi chip. On errors only the font is lost.
     u8 *extra = launcher + FONT_OFFSET;
-    if(fileSize > FONT_SIZE - 4 || fileRead(extra + 4, FILE_PATH, FONT_SIZE - 4) != fileSize) return;
+    DslFile *file = (DslFile *)(extra + 4);
+    u8 *program = (u8 *)(file + 1);
+    const u32 programSize = (twl_remote_input_bin_size + 3) & ~3;
+    const u32 maxFirmwareSize = FONT_SIZE - 4 - sizeof(DslFile) - programSize;
+    const u32 firmwareSize = readWifiFirmware(program + programSize, maxFirmwareSize);
+    if(firmwareSize == 0) return;
+
+    memcpy(program, twl_remote_input_bin, twl_remote_input_bin_size);
+    memset(program + twl_remote_input_bin_size, 0, programSize - twl_remote_input_bin_size);
+    setWantedIp(program, programSize);
+    file->magic = DSL_FILE_MAGIC;
+    file->coreSize = programSize;
+    file->firmwareSize = firmwareSize;
+    file->unused = 0;
 
     const struct
     {
-        DslFile file;
         DsrHeader core;
         DslInfo info;
-    } *header = (const void *)(extra + 4);
+    } *header = (const void *)program;
     const u32 bootOffset = header->info.boot - header->core.startAddr;
-    if(fileSize < sizeof(*header) || header->file.magic != DSL_FILE_MAGIC || header->core.magic != DSR_MAGIC ||
-       header->info.magic != DSL_MAGIC || header->file.coreSize > fileSize - sizeof(DslFile) ||
-       header->file.firmwareSize != fileSize - sizeof(DslFile) - header->file.coreSize ||
-       bootOffset >= header->file.coreSize || (bootOffset & 3) != 0) return;
+    const u32 fileSize = sizeof(DslFile) + programSize + firmwareSize;
     memset(extra, 0, 4);
     *(u32 *)(launcher + EXTRA_OFFSET_OFFSET) = FONT_OFFSET;
     *(u32 *)(launcher + EXTRA_SIZE_OFFSET) = (4 + fileSize + 0x1FF) & ~0x1FF;

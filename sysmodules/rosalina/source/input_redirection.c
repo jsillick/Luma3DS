@@ -34,6 +34,7 @@
 #include "memory.h"
 #include "sleep.h"
 #include "sock_util.h"
+#include "ifile.h"
 
 bool inputRedirectionEnabled = false;
 Handle inputRedirectionThreadStartedEvent;
@@ -54,6 +55,7 @@ static u32 hidData[] = { 0x00000FFF, 0x02000000, 0x007FF7FF, 0x00000000, 0x00000
 static u32 irData[] = { 0x80800081 }; // Default: C-Stick at the center, no buttons.
 
 int inputRedirectionStartResult;
+static u32 inputRedirectionIp; // Like in_addr
 
 void inputRedirectionThreadMain(void)
 {
@@ -106,6 +108,7 @@ void inputRedirectionThreadMain(void)
         return;
     }
 
+    inputRedirectionIp = saddr.sin_addr.s_addr;
     inputRedirectionEnabled = true;
     svcSignalEvent(inputRedirectionThreadStartedEvent);
 
@@ -417,6 +420,32 @@ static Result InputRedirection_DoUndoHidPatches(Handle processHandle, bool doPat
     return res;
 }
 
+// DS games ask the router for the same address, see arm9/source/twl_remote_input.c. They work without this file, too.
+static void saveIp(u32 ip)
+{
+    if(ip == 0 || ip == 0xFFFFFFFF || (ip & 0xFF) == 127)
+        return;
+
+    s64 isSdMode = 0;
+    svcGetSystemInfo(&isSdMode, 0x10000, 0x203);
+
+    IFile file;
+    if(R_FAILED(IFile_Open(&file, isSdMode ? ARCHIVE_SDMC : ARCHIVE_NAND_RW, fsMakePath(PATH_EMPTY, ""),
+                           fsMakePath(PATH_ASCII, "/luma/input_redirection_ip.bin"), FS_OPEN_CREATE | FS_OPEN_READ | FS_OPEN_WRITE)))
+        return;
+
+    u64 size = 0, total = 0;
+    u32 oldIp = 0;
+    bool same = R_SUCCEEDED(IFile_GetSize(&file, &size)) && size == sizeof(oldIp) &&
+                R_SUCCEEDED(IFile_Read(&file, &total, &oldIp, sizeof(oldIp))) && total == sizeof(oldIp) && oldIp == ip;
+    if(!same && R_SUCCEEDED(IFile_SetSize(&file, sizeof(ip))))
+    {
+        file.pos = 0;
+        IFile_Write(&file, &total, &ip, sizeof(ip), FS_WRITE_FLUSH);
+    }
+    IFile_Close(&file);
+}
+
 Result InputRedirection_Enable(void)
 {
     Result res = InputRedirection_DoOrUndoPatches();
@@ -438,6 +467,8 @@ Result InputRedirection_Enable(void)
         InputRedirection_DoOrUndoPatches();
         inputRedirectionEnabled = false;
     }
+    else
+        saveIp(inputRedirectionIp);
     inputRedirectionStartResult = 0;
 
     return res;

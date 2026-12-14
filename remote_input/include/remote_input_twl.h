@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /*
-    How to start DSREMOTE.BIN without nds-bootstrap: DS games that are started by the 3DS itself, for example cartridges.
+    How Luma starts the program for DS games that are started by the 3DS itself, for example cartridges.
 
     TwlBg contains Nintendo's DS program that loads a game, turns off everything DS games don't have and then jumps to the
-    game on both processors. The loader (Luma3DS) has to
-    - put the file into this program so that its first byte gets loaded to DSL_FILE_ADDR,
+    game on both processors. arm9/source/twl_remote_input.c has to
+    - put DslFile, our program and the firmware ("the file") into this program so that its first byte gets loaded to DSL_FILE_ADDR,
     - replace its first ARM7 instruction (DSL_ARM7_START) by a jump to boot,
     - change the end of it: Both processors jump to DSL_ARM7_ENTRY or DSL_ARM9_ENTRY before they write SCFG_EXT. r6: The
       value they would write, r10: Bit 31 is set if they would not write it, r11: address of the game, lr: The position
