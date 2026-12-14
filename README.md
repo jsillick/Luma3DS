@@ -62,11 +62,11 @@ To play without it, select "Stop InputRedirection" before you start the game. Th
 
 You don't need any other files. The Wi-Fi chip needs Nintendo's firmware, which is **not included here**. Luma3DS reads it from the system software of your console each time. It also reads the saved networks of the console. It changes neither of them.
 
-The game asks the router for the address that the console had before. If it gets another one, reserve the address for the console in the settings of the router.
+Games normally get the same address as the console, so you don't have to change anything in your app. If the remote doesn't work in a game, the router may have given it another address. Reserving the console's address in the router's settings prevents that.
 
 ### What works
 
-So far this has only been tested on a New Nintendo 2DS XL, with one GBA game and a few Pokémon cartridges. White 2 works with the current version. Diamond, HeartGold and White worked with earlier ones.
+So far this has only been tested on a New Nintendo 2DS XL with Pokémon games.
 
 | | DS cartridges | GBA games |
 |---|---|---|
