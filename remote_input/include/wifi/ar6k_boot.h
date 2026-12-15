@@ -51,7 +51,8 @@ u32 AR6K_mboxRead32(u32 *const out);
 // Asks the boot ROM for the chip version. Only before the firmware is started.
 u32 AR6K_bmiGetTargetId(u32 *const version, u32 *const type);
 
-// Uploads the firmware and starts it. On ARM7 it restarts the one that is already in the chip's RAM if there is none.
+// Uploads the firmware and starts it. On ARM7 the first call restarts the one that is already in the chip's RAM and only
+// uploads ours if that fails. It's also the only one if there is no file.
 // Function 1 must be enabled.
 u32 AR6K_restartFirmware(Ar6kBootInfo *const info);
 

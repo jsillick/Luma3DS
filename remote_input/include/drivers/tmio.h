@@ -386,6 +386,19 @@ void TMIO_powerupSequence(TmioPort *const port);
  * @return     Returns 0 on success otherwise see REG_SD_STATUS1/2 bits.
  */
 u32 TMIO_sendCommand(TmioPort *const port, const u16 cmd, const u32 arg);
+#ifndef __ARM11__
+/**
+ * @brief      Sends a command without data twice with as little time as possible in between (~15 us).
+ *
+ * @param      port  A pointer to the port struct.
+ * @param[in]  cmd   The command.
+ * @param[in]  arg1  The first argument.
+ * @param[in]  arg2  The second argument. Only the lower 16 bits may be different.
+ *
+ * @return     Returns 0 on success otherwise see REG_SD_STATUS1/2 bits. The response is the one of the second command.
+ */
+u32 TMIO_sendCommandTwice(TmioPort *const port, const u16 cmd, const u32 arg1, const u32 arg2);
+#endif
 
 /**
  * @brief      Sets the clock for a tmio port.

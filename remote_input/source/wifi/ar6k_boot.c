@@ -285,8 +285,10 @@ static u32 dumpRam(volatile u32 *const out)
 #endif
 
 // Same steps as calico (devkitPro) and DSiWifi (Max Thomas).
-static u32 restart(Ar6kBootInfo *const info)
+// fw: NULL restarts what is in the RAM of the chip.
+static u32 restart(Ar6kBootInfo *const info, const FwFile *const fw)
 {
+	*info = (Ar6kBootInfo){0};
 	info->step = 1;
 #ifndef __ARM11__ // There the chip was just reset and is already in the boot ROM.
 	TRY(AR6K_diagRead32(SOC_CHIP_ID, &info->chipId));
@@ -315,17 +317,14 @@ static u32 restart(Ar6kBootInfo *const info)
 #endif
 	TRY(bmiWriteReg(SOC_CPU_CLOCK, 0));
 
-	// Turning function 1 off and on again (see AR6K_sdioInit()) damages the firmware in the RAM. In test 14 at least one
-	// bit was wrong. So don't rely on it.
 	info->step = 9;
-	const FwFile *const fw = getFirmware();
-#ifdef __ARM11__
-	if(fw == NULL) return AR6K_ERR_FW_FILE;
+	if(fw != NULL)
+	{
+		TRY(upload(fw));
+#ifndef __ARM11__ // These stay 0 if nothing was uploaded.
+		if(g_shared.failures == 0) TRY(dumpRam(&g_shared.ram[4]));
 #endif
-	if(fw != NULL) TRY(upload(fw));
-#ifndef __ARM11__
-	if(g_shared.failures == 0) TRY(dumpRam(&g_shared.ram[4]));
-#endif
+	}
 
 	info->step = 5;
 	TRY(bmiWriteMem32(AR6K_HOST_INTEREST + HI_MBOX_IO_BLOCK_SIZE, AR6K_BLOCK_SIZE));
@@ -358,6 +357,25 @@ static u32 restart(Ar6kBootInfo *const info)
 
 u32 AR6K_restartFirmware(Ar6kBootInfo *const info)
 {
-	*info = (Ar6kBootInfo){0};
-	return restart(info);
+	const FwFile *const fw = getFirmware();
+#ifdef __ARM11__
+	if(fw == NULL)
+	{
+		*info = (Ar6kBootInfo){0};
+		return AR6K_ERR_FW_FILE;
+	}
+#else
+	// The 3DS side leaves its firmware in the RAM and AR6K_sdioInit() doesn't damage it. So only upload ours if that one
+	// doesn't start. Later we don't know what happened to the chip.
+	static bool first = true;
+	if(first || fw == NULL)
+	{
+		first = false;
+		const u32 res = restart(info, NULL);
+		if(res == 0 || fw == NULL) return res;
+
+		coBlock(true);
+	}
+#endif
+	return restart(info, fw);
 }

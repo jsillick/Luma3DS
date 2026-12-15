@@ -171,3 +171,48 @@ u32 TMIO_sendCommand(TmioPort *const port, const u16 cmd, const u32 arg)
 
 	return err;
 }
+
+// Not waitStatus() because it may give the time to the game. The controller has its own timeout, which also ends this.
+static u32 waitResponse(const Tmio *const regs)
+{
+	for(u32 tries = 0x100000; tries > 0; tries--)
+	{
+		const u32 status = getStatus(regs);
+		if((status & (STATUS_RESP_END | STATUS_MASK_ERR)) != 0) return status & STATUS_MASK_ERR;
+	}
+
+	return STATUS_ERR_CMD_TIMEOUT;
+}
+
+u32 TMIO_sendCommandTwice(TmioPort *const port, const u16 cmd, const u32 arg1, const u32 arg2)
+{
+	coPoll();
+
+	Tmio *const regs = getTmioRegs(0);
+	vu16 *const status = (vu16*)&regs->sd_status;
+	vu16 *const argLow = (vu16*)&regs->sd_arg;
+
+	write32(&regs->sd_status, 0);
+	setPort(regs, port);
+	write32(&regs->sd_arg, arg1);
+	regs->sd_blockcount = 0;
+	regs->sd_cmd        = cmd;
+	const u32 err1 = waitResponse(regs);
+
+	// The controller ignores commands while it's busy.
+	for(u32 tries = 0x1000; (status[1] & STATUS_CMD_BUSY>>16) != 0 && tries > 0; tries--);
+	write32(&regs->sd_status, 0);
+	argLow[0] = arg2;
+	regs->sd_cmd = cmd;
+	const u32 err2 = waitResponse(regs);
+	port->resp[0] = regs->sd_resp[0];
+
+	const u32 err = (err1 != 0 ? err1 : err2);
+	if(err != 0)
+	{
+		g_shared.badCmd    = cmd & 63u;
+		g_shared.badStatus = getStatus(regs);
+	}
+
+	return err;
+}

@@ -202,13 +202,15 @@ u32 AR6K_sdioInit(void)
 
 	// Turn function 1 off and on again. The 3DS side leaves it in a state in which the first access makes the chip
 	// silent until the next start of the console's DS mode. dsiwifi does the same and warns that a delay between
-	// both writes erases the firmware. In test 13 it was gone, probably because we are much slower. So everything until
-	// the firmware runs again happens in one go. See AR6K_restartFirmware().
+	// both writes erases the firmware. Measured in test 18: No wrong bits after 15 us (this code), a few after 53 us (two
+	// normal writes) and everything is gone after 2 ms.
+	// Everything until the firmware runs again happens in one go. See AR6K_restartFirmware().
 	coBlock(true);
-	u32 res = AR6K_write8(0, CCCR_IO_ENABLE, 0);
-	const u32 res2 = AR6K_write8(0, CCCR_IO_ENABLE, 1u<<1);
+	const u32 off = ARG_WRITE | ARG_FUNC(0) | ARG_ADDR(CCCR_IO_ENABLE);
+	TMIO_setBuffer(port, NULL, 0);
+	u32 res = TMIO_sendCommandTwice(port, CMD52_IO_RW_DIRECT, off, off | 1u<<1);
 	if(res != 0) return res;
-	if(res2 != 0) return res2;
+	if((port->resp[0] & R5_ERRORS) != 0) return AR6K_ERR_R5;
 	TIMER_sleepMs(7);
 
 	// We poll.
