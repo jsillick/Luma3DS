@@ -268,6 +268,7 @@ static void debugFill(u32 *const out)
 	out[3] = g_shared.frames & 0xFFFFFFu;
 	for(u32 i = 0; i < 8; i++) out[4 + i] = g_shared.net[i];
 	gameWmDebug(&out[12]);
+	if(g_shared.hostDebug != NULL) g_shared.hostDebug(out);
 	out[118] = g_shared.stackUsed;
 	out[119] = g_shared.keyLines;
 }
@@ -289,6 +290,7 @@ void run(uint32_t lines)
 		g_shared.netCheck = gameNetCheck;
 		g_shared.netMagic = DSR_NET_MAGIC;
 		gameNetSetDebugDefault(debugFill);
+		g_shared.debugMagic = DSR_DEBUG_MAGIC;
 
 		for(u32 i = 0; i < STACK_WORDS; i++) g_stack[i] = STACK_PATTERN;
 
