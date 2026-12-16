@@ -43,15 +43,19 @@ static void packetHandler(int address, int length)
             break;
         case DSRI_INPUT:
         {
+            // The PC repeats frames because nobody acknowledges them, and keep-alives reuse the sequence number
+            // of the last change. They still count as a sign of life and may carry a slightly newer state.
             if (g_haveSeq && pkt.seq == g_lastSeq)
             {
-                g_dups++; // The PC repeats frames because nobody acknowledges them.
-                break;
+                g_dups++;
             }
-            if (g_haveSeq) g_lost += dsriLost(g_lastSeq, pkt.seq);
-            g_lastSeq = pkt.seq;
-            g_haveSeq = true;
-            g_inputs++;
+            else
+            {
+                if (g_haveSeq) g_lost += dsriLost(g_lastSeq, pkt.seq);
+                g_lastSeq = pkt.seq;
+                g_haveSeq = true;
+                g_inputs++;
+            }
 
             u16 buttons;
             u32 touch;

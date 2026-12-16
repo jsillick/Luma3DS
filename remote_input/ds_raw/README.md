@@ -46,7 +46,7 @@ InputRedirection packet. Each frame is sent twice and every 50 ms, because nothi
 - So the sender now paces itself (`--pace 8`, the default): a change goes out at once and twice more within
   180 ms, otherwise a keep-alive every 160 ms. `--pace 0` restores the old fixed-rate sending.
 
-- Live control through `bridge` works. A button held for 20-30 s stays on, even though only ~80% of single
+- Live control through `bridge` works (tested with the app before keep-alives reused the sequence number; the app now treats a repeated sequence number as a sign of life too). A button held for 20-30 s stays on, even though only ~80% of single
   keep-alive frames arrive. Keep-alives reuse the last sequence number, so "Lost" only counts missed changes.
 
 ## Open points
