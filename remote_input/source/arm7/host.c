@@ -11,6 +11,9 @@
 #include "platform.h"
 #include "drivers/tmio.h"
 #include "launcher.h"
+#include "wifi/game_net.h"
+
+#define REG_IPC_SYNC_CNT (*(vu16*)0x04000180)
 
 #define REG_VCOUNT      (*(vu16*)0x04000006)
 #define REG_TIMER(n)    (*(vu16*)(0x04000100 + (n) * 4))
@@ -492,6 +495,12 @@ static void newVblank(void)
 
 	dsrFrame++;
 	dsrKeysVBlank();
+	if(dsrKeysChanged)
+	{
+		// The card engine of nds-bootstrap flushes the caches of the ARM9 for this.
+		dsrKeysChanged = false;
+		REG_IPC_SYNC_CNT = (REG_IPC_SYNC_CNT & 0xF0FFu) | 0xAu<<8 | BIT(13);
+	}
 	dsrWlVBlank();
 	switch(g_hostStatus.state)
 	{
@@ -528,6 +537,7 @@ static void newVblank(void)
 			if(!g_shared.connected) lostConnection();
 			break;
 	}
+	if(g_hostStatus.state == RUNNING || g_hostStatus.state == CONNECTING) gameNetCheck();
 	checkHomePower(false, 0);
 	openMenu();
 	updateStatus();
@@ -543,7 +553,11 @@ static void newKeys(u16 *const extKeys, const u16 value)
 	if(g_hostStatus.state != RUNNING) return;
 
 	// Interrupts are handled one after the other so this can't happen while the core is already running.
-	if(REG_VCOUNT <= KEY_LAST_LINE) runCore(KEY_LINES);
+	if(REG_VCOUNT <= KEY_LAST_LINE)
+	{
+		runCore(KEY_LINES);
+		gameNetCheck();
+	}
 	const u32 pressed = g_shared.pressed;
 	dsrKeys.everPressed |= pressed;
 	*(vu16*)((u32)extKeys - 0x30) &= ~(pressed & 0x3FF);
@@ -578,6 +592,37 @@ bool hostHasNetworks(void)
 	return g_hostStatus.networks != 0;
 }
 
+// See gameNetSetDebug().
+static void debugFill(u32 *const out)
+{
+	out[2]  = *(vu32*)0x027FFE0C; // Game code.
+	out[3]  = dsrFrame | g_hostStatus.state<<24;
+	for(u32 i = 0; i < 8; i++) out[4 + i] = g_shared.net[i];
+	gameWmDebug(&out[12]);
+	out[16] = dsrKeys.count;
+	out[17] = dsrKeys.everPressed;
+	out[18] = dsrKeys.fixedAgain;
+	out[19] = dsrKeys.searches | dsrKeysPos<<8;
+	for(u32 i = 0; i < DSR_KEYS_MAX; i++) out[20 + i] = dsrKeys.addr[i];
+	out[32] = dsrKeysMiss.count;
+	const u32 misses = dsrKeysMiss.count < DSR_KEYS_MISSES ? dsrKeysMiss.count : DSR_KEYS_MISSES;
+	for(u32 i = 0; i < misses; i++) out[33 + i] = dsrKeysMiss.addr[i];
+	out[65] = (u32)g_game.arm9destination;
+	// The code around the newest 3 (or patched ones if there are none).
+	for(u32 j = 0; j < 3; j++)
+	{
+		u32 addr = 0;
+		if(misses > j) addr = dsrKeysMiss.addr[misses - 1 - j];
+		else if(dsrKeys.count > j) addr = dsrKeys.addr[(dsrKeys.count - 1 - j) % DSR_KEYS_MAX];
+		out[66 + j] = addr;
+		if(addr == 0) continue;
+		for(u32 i = 0; i < 16; i++) out[69 + j * 16 + i] = *(vu32*)(addr - 32 + i * 4);
+	}
+	out[117] = valueBits;
+	out[118] = g_shared.stackUsed;
+	out[119] = g_shared.keyLines;
+}
+
 void hostInit(DsrHostConfig *const config)
 {
 	g_config = *config;
@@ -591,4 +636,5 @@ void hostInit(DsrHostConfig *const config)
 	config->newVblank = newVblank;
 	config->newKeys   = newKeys;
 	config->menu->frame = menuFrame;
+	gameNetSetDebug(debugFill);
 }

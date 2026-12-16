@@ -93,6 +93,12 @@ void wifiStop(void);
 // Returns the IP address or NULL.
 const u8* wifiGetIp(void);
 
+// The network we are connected to. False if we don't have an address.
+bool wifiGetAp(Ar6kAp *const out);
+
+// Our MAC address or NULL if the chip has never been started.
+const u8* wifiGetMac(void);
+
 #ifdef __cplusplus
 } // extern "C"
 #endif

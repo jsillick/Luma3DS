@@ -10,20 +10,23 @@ include $(DEVKITARM)/base_rules
 BUILD	:=	build
 OUT		:=	bin
 
+# 1: Status reports over the network, see game_net.h.
+GAME_NET_DEBUG_REPORTS ?= 0
 CFLAGS	:=	-g -O2 -DNDEBUG -std=gnu11 -Wall -Wextra -Werror -ffreestanding -fomit-frame-pointer \
-			-ffunction-sections -fdata-sections -Iinclude
+			-ffunction-sections -fdata-sections -Iinclude -DGAME_NET_DEBUG_REPORTS=$(GAME_NET_DEBUG_REPORTS)
 LDFLAGS	:=	-g -nostdlib -Wl,--gc-sections
 # Only memcpy() and similar from newlib. There is no startup code and no system
 LIBS	:=	-lc -lgcc
 
 WIFI	:=	$(addprefix source/wifi/,ar6k_boot.c ar6k_htc.c ar6k_sdio.c ar6k_wmi.c input_redirection.c net.c wifi.c wpa.c \
 			wpa_crypto.c)
+GAME_NET	:=	source/wifi/game_net.c source/arm7/game_wm.c
 
 # In the extra RAM that only the 3DS has. The address can't be changed later
 ADDRESS		:=	0x0DFCC000
 ARM7		:=	-mcpu=arm7tdmi -mthumb -mthumb-interwork
 ARM7_LD		:=	-T linker_arm7.ld -Wl,--defsym=__run_start__=$(ADDRESS)
-ARM7_FILES	:=	$(addprefix source/arm7/,host.c launcher.c launcher.s main.c tmio.c start.s) $(WIFI)
+ARM7_FILES	:=	$(addprefix source/arm7/,host.c launcher.c launcher.s main.c tmio.c start.s) $(WIFI) $(GAME_NET)
 ARM7_OBJ	:=	$(patsubst source/%,$(BUILD)/arm7/%.o,$(ARM7_FILES))
 
 # Works at any address. Unaligned accesses are not enabled in the AGB_FIRM kernel. ARMv5T is the newest version without
