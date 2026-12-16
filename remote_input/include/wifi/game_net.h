@@ -60,7 +60,8 @@ void gameNetCheck(void);
 #define GAME_NET_DEBUG_PORT  (4951u)
 #define GAME_NET_DEBUG_WORDS (128u)
 typedef void (*GameNetDebugFunc)(u32 *const out);
-void gameNetSetDebug(const GameNetDebugFunc fill);
+void gameNetSetDebug(const GameNetDebugFunc fill);        // By our host (DSi mode).
+void gameNetSetDebugDefault(const GameNetDebugFunc fill); // Without it, for example with nds-bootstrap's host.
 void gameNetDebugTick(const u32 ms); // Core side, after netTick().
 
 // ARM7 only, see game_wm.c. Fills 4 words.

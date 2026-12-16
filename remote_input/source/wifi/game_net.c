@@ -119,12 +119,17 @@ const GameNetStats* gameNetGetStats(void)
 	return &g_stats;
 }
 
-static GameNetDebugFunc g_debugFill;
+static GameNetDebugFunc g_debugFill, g_debugDefault;
 static u32 g_debugMs, g_debugSeq;
 
 void gameNetSetDebug(const GameNetDebugFunc fill)
 {
 	g_debugFill = fill;
+}
+
+void gameNetSetDebugDefault(const GameNetDebugFunc fill)
+{
+	g_debugDefault = fill;
 }
 
 void gameNetDebugTick(const u32 ms)
@@ -137,6 +142,7 @@ void gameNetDebugTick(const u32 ms)
 	memset(out, 0, sizeof(out));
 	out[0] = 0x53525344u; // "DSRS"
 	out[1] = g_debugSeq++;
-	if(g_debugFill != NULL) g_debugFill(out);
+	if(g_debugFill != NULL)         g_debugFill(out);
+	else if(g_debugDefault != NULL) g_debugDefault(out);
 	netBroadcastUdp(GAME_NET_DEBUG_PORT, out, sizeof(out));
 }

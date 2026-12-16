@@ -261,6 +261,17 @@ static void coMain(void)
 	}
 }
 
+// See gameNetSetDebugDefault(). Like the one in host.c without the buttons.
+static void debugFill(u32 *const out)
+{
+	out[2] = *(vu32*)0x027FFE0C; // Game code.
+	out[3] = g_shared.frames & 0xFFFFFFu;
+	for(u32 i = 0; i < 8; i++) out[4 + i] = g_shared.net[i];
+	gameWmDebug(&out[12]);
+	out[118] = g_shared.stackUsed;
+	out[119] = g_shared.keyLines;
+}
+
 void run(uint32_t lines)
 {
 	const u32 frames = (lines>>16 == 0 ? 1 : (lines>>16) - 1); // See DSR_RUN().
@@ -277,6 +288,7 @@ void run(uint32_t lines)
 	{
 		g_shared.netCheck = gameNetCheck;
 		g_shared.netMagic = DSR_NET_MAGIC;
+		gameNetSetDebugDefault(debugFill);
 
 		for(u32 i = 0; i < STACK_WORDS; i++) g_stack[i] = STACK_PATTERN;
 
