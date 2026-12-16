@@ -102,6 +102,42 @@ class PythonSide(unittest.TestCase):
         self.assertGreaterEqual(__import__("time").monotonic() - t, 0.019)
         self.assertEqual(len(sock.frames), 3)
 
+    def make_paced(self, rate=8.0):
+        sock = FakeSock()
+        clock = [100.0]
+        paced = dri.Paced(dri.Sender(sock), rate, clock=lambda: clock[0])
+        return sock, clock, paced
+
+    def run_paced(self, paced, clock, seconds, step=0.005):
+        for _ in range(int(seconds / step)):
+            clock[0] += step
+            paced.poll()
+
+    def test_paced_change_goes_out_at_once_then_repeats(self):
+        sock, clock, paced = self.make_paced()
+        a = dri.luma_packet(buttons=1)
+        paced.update(a)
+        self.assertEqual(len(sock.frames), 1)
+        self.run_paced(paced, clock, 0.2)
+        seqs = [dri.parse_dsri(dri.strip_radiotap(f))[0] for f in sock.frames]
+        self.assertEqual(seqs, [1, 1, 1])  # The repeats reuse the sequence number.
+
+    def test_paced_keepalive_and_rate(self):
+        sock, clock, paced = self.make_paced(rate=8.0)
+        paced.update(dri.luma_packet())
+        self.run_paced(paced, clock, 10.0)
+        # 3 for the change, then one every 250 ms.
+        self.assertTrue(38 <= len(sock.frames) <= 44, len(sock.frames))
+
+    def test_paced_never_exceeds_rate(self):
+        sock, clock, paced = self.make_paced(rate=8.0)
+        for i in range(400):  # A new state every 25 ms for 10 s.
+            paced.update(dri.luma_packet(buttons=1 << (i % 12)))
+            self.run_paced(paced, clock, 0.025)
+        self.assertLessEqual(len(sock.frames), 8 * 10 + dri.Paced.BURST)
+        # Every frame sent carries the newest state at that moment, so nothing stale is repeated.
+        self.assertGreater(len(sock.frames), 60)
+
     def test_seq_wraps(self):
         sock = FakeSock()
         s = dri.Sender(sock, repeats=1)

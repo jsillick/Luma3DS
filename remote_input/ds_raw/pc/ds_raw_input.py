@@ -87,14 +87,75 @@ class Sender:
         self.seq = 0
         self.sent = 0
 
-    def send(self, input_packet):
-        self.seq = (self.seq + 1) & 0xFFFF
+    def send(self, input_packet, new_seq=True):
+        if new_seq:
+            self.seq = (self.seq + 1) & 0xFFFF
         frame = self.radiotap + dsri_frame(self.seq, input_packet)
         for i in range(self.repeats):
             if i and self.gap:
                 time.sleep(self.gap)
             self.sock.send(frame)
             self.sent += 1
+
+
+class Paced:
+    """Keeps the frame rate under what the adapter can really send (the Nintendo Wi-Fi USB Connector manages about
+    8-10 injected frames a second with rt2500usb; anything above is lost). A changed input goes out at once and
+    again after REPEAT_DELAYS with the same sequence number; an unchanged input only as a keep-alive.
+
+    Call update() whenever the input may have changed and poll() often (every few ms)."""
+
+    REPEAT_DELAYS = (0.06, 0.18)
+    KEEPALIVE = 0.25   # The DS releases everything after 0.5 s without a frame.
+    BURST = 3
+
+    def __init__(self, sender, rate=8.0, clock=time.monotonic):
+        self.sender = sender
+        self.rate = rate
+        self.clock = clock
+        self.tokens = float(self.BURST)
+        self.last_refill = clock()
+        self.last_send = -1e9
+        self.state = None
+        self.pending = []   # Times at which the current state is repeated.
+        self.dropped = 0
+
+    def _refill(self, now):
+        self.tokens = min(float(self.BURST), self.tokens + (now - self.last_refill) * self.rate)
+        self.last_refill = now
+
+    def _send(self, now, new_seq):
+        self.sender.repeats = 1
+        self.sender.gap = 0.0
+        self.sender.send(self.state, new_seq=new_seq)
+        self.tokens -= 1.0
+        self.last_send = now
+
+    def update(self, state):
+        if state == self.state:
+            return
+        self.state = state
+        now = self.clock()
+        if self.pending and self.pending[0] <= now:
+            self.dropped += 1   # A repeat of the previous state never went out.
+        self.pending = [now] + [now + d for d in self.REPEAT_DELAYS]
+        self._first = True
+        self.poll()
+
+    def poll(self):
+        if self.state is None:
+            return
+        now = self.clock()
+        self._refill(now)
+        if self.pending and self.pending[0] <= now:
+            if self.tokens >= 1.0:
+                first = getattr(self, "_first", False)
+                self._send(now, new_seq=first)
+                self._first = False
+                self.pending.pop(0)
+            return
+        if not self.pending and now - self.last_send >= self.KEEPALIVE and self.tokens >= 1.0:
+            self._send(now, new_seq=True)
 
 
 def open_raw(iface):
@@ -113,27 +174,35 @@ def demo_steps():
     yield "nothing", luma_packet()
 
 
-def run_demo(sender, hold=0.5, loops=0, interval=SEND_INTERVAL):
+def run_demo(sender, hold=0.5, loops=0, interval=SEND_INTERVAL, pace=0.0):
+    paced = Paced(sender, pace) if pace > 0 else None
     n = 0
     while loops == 0 or n < loops:
         for name, pkt in demo_steps():
             print(f"{name:16s} seq {sender.seq + 1}", flush=True)
             end = time.monotonic() + hold
+            if paced:
+                paced.update(pkt)
             while time.monotonic() < end:
-                sender.send(pkt)
-                time.sleep(interval)
+                if paced:
+                    paced.poll()
+                    time.sleep(0.005)
+                else:
+                    sender.send(pkt)
+                    time.sleep(interval)
         n += 1
 
 
-def run_bridge(sender, host, port, timeout=0.5):
+def run_bridge(sender, host, port, timeout=0.5, pace=0.0):
     """Forward InputRedirection packets. Repeats the last state every 50 ms, like the apps do, and stops after
     `timeout` seconds without a packet so the DS releases everything."""
     udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     udp.bind((host, port))
     print(f"Listening for InputRedirection on {host}:{port}", flush=True)
+    paced = Paced(sender, pace) if pace > 0 else None
     last, last_time = None, 0.0
     while True:
-        ready, _, _ = select.select([udp], [], [], SEND_INTERVAL)
+        ready, _, _ = select.select([udp], [], [], 0.005 if paced else SEND_INTERVAL)
         now = time.monotonic()
         if ready:
             data, _ = udp.recvfrom(64)
@@ -144,8 +213,14 @@ def run_bridge(sender, host, port, timeout=0.5):
             else:
                 continue
             last, last_time = data, now
-            sender.send(data)
-        elif last is not None and now - last_time < timeout:
+            if paced:
+                paced.update(data)
+            else:
+                sender.send(data)
+        if paced:
+            if last is not None and now - last_time < timeout:
+                paced.poll()
+        elif not ready and last is not None and now - last_time < timeout:
             sender.send(last)
 
 
@@ -177,6 +252,9 @@ def main(argv=None):
     p.add_argument("--repeats", type=int, default=REPEATS)
     p.add_argument("--rate", type=int, default=2, choices=[2, 4], help="2 = 1 Mbps, 4 = 2 Mbps")
     p.add_argument("--gap", type=float, default=0.0, help="milliseconds between the copies of one frame")
+    p.add_argument("--pace", type=float, default=8.0,
+                   help="most frames per second; changes go out at once, then twice more, plus a keep-alive "
+                        "every 250 ms (0 = off: send every update --repeats times)")
     sub = p.add_subparsers(dest="mode", required=True)
     d = sub.add_parser("demo")
     d.add_argument("--hold", type=float, default=0.5)
@@ -196,9 +274,9 @@ def main(argv=None):
         else:
             sender = Sender(sock, args.repeats, args.rate, args.gap / 1000)
             if args.mode == "demo":
-                run_demo(sender, args.hold, args.loops, args.interval / 1000)
+                run_demo(sender, args.hold, args.loops, args.interval / 1000, args.pace)
             else:
-                run_bridge(sender, args.host, args.port)
+                run_bridge(sender, args.host, args.port, pace=args.pace)
     except KeyboardInterrupt:
         pass
     return 0

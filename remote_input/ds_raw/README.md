@@ -37,6 +37,15 @@ InputRedirection packet. Each frame is sent twice and every 50 ms, because nothi
 4. Real input: `sudo ./pc/ds_raw_input.py --iface wlan0 bridge` and point any Luma3DS InputRedirection client at
    the Linux machine's IP.
 
+## First hardware results (2DS XL in DS mode, channel 6, 2026-12-16)
+
+- Frames from the dongle reach the 2DS XL. No access point is needed.
+- The rt2500usb driver only sends about 8-10 injected frames a second; the kernel logs that its queue "failed to
+  flush". Sending faster loses the rest: 1 copy every 10 ms gave 10% received, 1 copy every 125 ms gave 75-85%.
+- Distance and the RX filter made no difference.
+- So the sender now paces itself (`--pace 8`, the default): a change goes out at once and twice more within
+  180 ms, otherwise a keep-alive every 250 ms. `--pace 0` restores the old fixed-rate sending.
+
 ## Open points
 
 - Untested on hardware so far. Injection through `rt2500usb` on a current kernel is the main unknown.
