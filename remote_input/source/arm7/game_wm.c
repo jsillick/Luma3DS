@@ -929,7 +929,7 @@ void gameNetCheck(void)
 	findTable();
 	if(g_ramTable == NULL) return;
 	// After a soft reset the original code is back.
-	if(!isOurTable(g_ramTable))
+	if(g_haveOrig && !isOurTable(g_ramTable))
 	{
 		g_ramTable = NULL;
 		g_findTries = 0;
