@@ -71,6 +71,27 @@ def parse_dsri(frame):
     return seq, body[5], bytes(body[8:8 + 20])
 
 
+def ds_view(input_packet):
+    """What the DS makes of a packet (same as dsriDecodeInput in common/dsri_frame.c): buttons with the circle pad
+    as D-pad, and the touched pixel or None. Small analog changes the DS can't see give the same result."""
+    if input_packet is None or len(input_packet) < 12:
+        return None
+    hid, touch, cpad = struct.unpack_from("<III", input_packet)
+    buttons = ~hid & 0xFFF
+    x, y = (cpad & 0xFFF) - 0x800, (cpad >> 12 & 0xFFF) - 0x800
+    if x * x + y * y >= 400 * 400:
+        ax, ay = abs(x), abs(y)
+        if ax * 12 > ay * 5:
+            buttons |= 1 << 5 if x < 0 else 1 << 4
+        if ay * 12 > ax * 5:
+            buttons |= 1 << 7 if y < 0 else 1 << 6
+    pixel = None
+    if touch & 1 << 24:
+        pixel = ((touch & 0xFFF) * 256 // 4096, (touch >> 12 & 0xFFF) * 192 // 4096)
+    special = input_packet[16] & 7 if len(input_packet) >= 20 else 0
+    return buttons, pixel, special
+
+
 def strip_radiotap(packet):
     if len(packet) < 4 or packet[0] != 0:
         return packet
@@ -132,7 +153,8 @@ class Paced:
         self.last_send = now
 
     def update(self, state):
-        if state == self.state:
+        if ds_view(state) == ds_view(self.state):
+            self.state = state  # Same for the DS: no extra frames, the next keep-alive carries it.
             return
         self.state = state
         now = self.clock()

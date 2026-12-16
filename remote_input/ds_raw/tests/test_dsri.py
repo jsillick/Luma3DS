@@ -138,6 +138,25 @@ class PythonSide(unittest.TestCase):
         # Every frame sent carries the newest state at that moment, so nothing stale is repeated.
         self.assertGreater(len(sock.frames), 60)
 
+    def test_paced_ignores_changes_the_ds_cannot_see(self):
+        sock, clock, paced = self.make_paced()
+        paced.update(dri.luma_packet(buttons=1))
+        self.run_paced(paced, clock, 0.3)
+        n = len(sock.frames)
+        for i in range(40):  # Stick noise in the dead zone while A is held, a new packet every 50 ms.
+            paced.update(dri.luma_packet(buttons=1, cpad=(0x800 + (i % 7) * 20) | (0x800 - i % 5) << 12))
+            self.run_paced(paced, clock, 0.05)
+        self.assertLessEqual(len(sock.frames) - n, 9)  # Keep-alives only, every 250 ms.
+
+    def test_ds_view_matches_c(self):
+        if LIB is None:
+            self.skipTest("no C compiler")
+        for pkt in [dri.luma_packet(buttons=0x123), dri.luma_packet(cpad=0x300 | 0xD00 << 12),
+                    dri.luma_packet(touch=(0x800, 0x400))]:
+            buttons, touch = ctypes.c_uint16(), ctypes.c_uint32()
+            LIB.dsriDecodeInput(pkt, len(pkt), ctypes.byref(buttons), ctypes.byref(touch))
+            self.assertEqual(dri.ds_view(pkt)[0], buttons.value)
+
     def test_seq_wraps(self):
         sock = FakeSock()
         s = dri.Sender(sock, repeats=1)
