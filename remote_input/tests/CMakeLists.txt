@@ -81,6 +81,8 @@ foreach(name firmware_test settings_test)
 endforeach()
 
 add_test(NAME wifi_arm7 COMMAND sim)
+add_test(NAME wifi_arm7_reuse_firmware COMMAND sim reuse)
+add_test(NAME wifi_arm7_damaged_firmware COMMAND sim damaged)
 add_test(NAME wifi_arm11 COMMAND sim_arm11)
 add_test(NAME reconnect_arm7 COMMAND arm7_test)
 add_test(NAME reconnect_arm7_no_networks COMMAND arm7_test config)

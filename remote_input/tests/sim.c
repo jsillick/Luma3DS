@@ -102,6 +102,8 @@ static struct { u8 data[2048]; u32 size; } queue[512]; static u32 qHead, qTail;
 static int keysSet; static u8 ptk[48], apNonce[32];
 static u8 gtk[17] = "GROUPKEYGROUPKEY", gtkIndex = 1; static int groupReplies, renewals; static bool dhcpSilent;
 static u32 credits;
+// The firmware that the 3DS side left in the chip's RAM. Turning function 1 off and on with time in between damages it.
+static bool ramFw = true, func1Off; static u32 uploads, ramBootFails;
 
 static void bmiReply(const void *d, u32 s) { if(bmiOutPos == bmiOutSize) bmiOutPos = bmiOutSize = 0; memcpy(&bmiOut[bmiOutSize], d, s); bmiOutSize += s; }
 static u32 diagRead(u32 a)
@@ -268,7 +270,12 @@ static void bmi(void)
 	else if(c[0] == 1)
 	{
 		if(hostInterest[0] != 2 || hostInterest[0x6C / 4] != 128) FAIL("host interest");
-		if(lzWant != 0 && (!lzDone || lzPos != lzWant || hostInterest[0x18 / 4] != 0x53FE18 || memcmp(&chipRam[0x1FE18], "DATA", 4) != 0)) FAIL("firmware incomplete");
+		if(stubRan)
+		{
+			if(!lzDone || lzPos != lzWant || hostInterest[0x18 / 4] != 0x53FE18 || memcmp(&chipRam[0x1FE18], "DATA", 4) != 0) FAIL("firmware incomplete");
+			uploads++; ramFw = true;
+		}
+		else if(!ramFw) { ramBootFails++; return; } // Hangs. HI_BOARD_DATA_INITED stays 0.
 		boots++; stubRan = lzDone = false; running = true; hostInterest[0] = appHost; hostInterest[0x58 / 4] = 1; hostInterest[0x54 / 4] = 0x52F000; appVersion = 0;
 		qHead = qTail = 0; keysSet = 0; const u16 r[3] = {1, 8, 2048}; credits = 0; frame(0, r, 6);
 	}
@@ -318,7 +325,12 @@ u32 TMIO_sendCommand(TmioPort *const port, const u16 cmd, const u32 arg)
 		case 7: selected = true; return 0;
 		case 52:
 			if(!selected) return STATUS_ERR_CMD_TIMEOUT;
-			if(arg>>31) { if(func == 0) func0[a] = arg; else wr(a, arg); port->resp[0] = 0x1000; }
+			if(arg>>31)
+			{
+				if(func == 0 && a == 2) { if((arg & 2) == 0) func1Off = true; else if(func1Off) { func1Off = false; ramFw = false; } }
+				if(func == 0) func0[a] = arg; else wr(a, arg);
+				port->resp[0] = 0x1000;
+			}
 			else port->resp[0] = 0x1000 | (func == 0 ? (a == 3 ? func0[2] : func0[a]) : rd(a));
 			return 0;
 		case 53:
@@ -329,6 +341,17 @@ u32 TMIO_sendCommand(TmioPort *const port, const u16 cmd, const u32 arg)
 	}
 	FAIL("cmd %d", cmd & 63);
 }
+#ifndef __ARM11__
+// Only for turning function 1 off and on. Fast enough to keep the firmware in the RAM.
+u32 TMIO_sendCommandTwice(TmioPort *const port, const u16 cmd, const u32 arg1, const u32 arg2)
+{
+	coPoll();
+	if((cmd & 63) != 52 || arg1 != (1u<<31 | 2u<<9) || arg2 != (arg1 | 2)) FAIL("twice %X %X", arg1, arg2);
+	if(!selected) return STATUS_ERR_CMD_TIMEOUT;
+	func0[2] = arg2; func1Off = false; port->resp[0] = 0x1000;
+	return 0;
+}
+#endif
 // The router changes the group key. Group message 1.
 static void newGroupKey(u8 counter, u8 index, char fill)
 {
@@ -354,9 +377,10 @@ static void setFirmware(void)
 	u8 *const fd = (u8*)&fw[9]; for(u32 i = 0; i < 1203; i++) fd[i] = i * 7; memcpy(&fd[1203], "DATA0000STUB000000ARGS", 22);
 	g_shared.firmware = (const u8*)fw; g_shared.firmwareSize = 36 + 1203 + 22; lzWant = 1203;
 }
-int main(void)
+int main(int argc, char **argv)
 {
 	aesInit();
+	const char *const mode = argc > 1 ? argv[1] : "";
 #ifdef __ARM11__
 	g_ioBase = 0x10100000;
 	if(mmap((void*)(uintptr_t)g_ioBase, 0x50000, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0) == MAP_FAILED) FAIL("mmap");
@@ -368,10 +392,26 @@ int main(void)
 	*(vu16*)0x4004C04 = 0x101;
 #endif
 	memcpy(g_shared.networks[1].ssid, "Home", 4); g_shared.networks[1].ssidSize = 4; memcpy(g_shared.networks[1].pmk, PMK, 32);
+#ifndef __ARM11__
+	// DSi mode with a firmware file: The first start uses the firmware in the chip and only uploads ours if it doesn't start.
+	if(strcmp(mode, "reuse") == 0 || strcmp(mode, "damaged") == 0)
+	{
+		const bool damaged = mode[0] == 'd';
+		ramFw = !damaged; setFirmware(); connectOk();
+		printf("first start: uploads %u, failed restarts %u\n", uploads, ramBootFails);
+		CHECK(uploads == damaged && ramBootFails == damaged && boots == 1);
+		input(0xFFE, 0x2000000, 0x800800, false); step(1); CHECK(inputRedirectionGetPressed() == 1);
+		wifiStop(); connectOk(); CHECK(uploads == (u32)damaged + 1 && ramBootFails == damaged); // Later starts always upload.
+		printf("OK\n"); return 0;
+	}
+#endif
 #ifdef __ARM11__
 	setFirmware();
 #endif
 	selected = false; connectOk();          // Chip not selected yet.
+#ifndef __ARM11__
+	CHECK(uploads == 0 && ramBootFails == 0); // The firmware in the RAM survived turning function 1 off and on.
+#endif
 	input(0xFFF & ~0x805u, 0x2000000, 0x800800, false); step(1);
 	CHECK(inputRedirectionGetPressed() == 0x805); CHECK(inputRedirectionGetTouch() == 0);
 	input(0xFFF, 1u<<24 | 0x123<<12 | 0x456, 0x800800, false); step(3); // Presses last at least 2 frames.
