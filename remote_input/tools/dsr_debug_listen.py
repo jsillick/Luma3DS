@@ -9,8 +9,42 @@ s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
 s.bind(("", 4951))
 last = None
+# Requests of the game's wireless manager (WM API IDs), see traceRequest() in game_wm.c.
+WM_API = {0: "Initialize", 1: "Reset", 2: "End", 3: "Enable", 4: "Disable", 5: "PowerOn", 6: "PowerOff",
+          7: "SetParentParameter", 8: "StartParent", 9: "EndParent", 10: "StartScan", 11: "EndScan",
+          12: "StartConnect", 13: "Disconnect", 14: "StartMP", 15: "SetMPData", 16: "EndMP", 17: "StartDCF",
+          18: "SetDCFData", 19: "EndDCF", 20: "SetWEPKey", 21: "StartKS", 22: "EndKS", 23: "GetKeySet",
+          24: "SetGameInfo", 25: "SetBeaconIndication", 26: "StartTestMode", 27: "StopTestMode",
+          28: "VAlarmSetMPData", 29: "SetLifeTime", 30: "MeasureChannel", 31: "InitWirelessCounter",
+          32: "GetWirelessCounter", 33: "SetEntry", 34: "AutoDeAuth", 35: "SetMPParameter",
+          36: "SetBeaconPeriod", 37: "AutoDisconnect", 38: "StartScanEx", 39: "SetWEPKeyEx",
+          40: "SetPowerSaveMode", 41: "StartTestRxMode", 42: "StopTestRxMode", 43: "KickMPParent",
+          44: "KickMPChild", 45: "KickMPResume"}
+TRACE_WORDS = 1 + 16 + 2 * 13
+
+def trace(data, addr):
+    n = len(data) // 4
+    w = struct.unpack("<%dI" % n, data[:n * 4])
+    lines = [f"{time.strftime('%H:%M:%S')} from {addr[0]} requests #{w[1] & 0xFFFF} dropped {w[1] >> 16}"]
+    for i in range((n - 2) // TRACE_WORDS):
+        e = w[2 + i * TRACE_WORDS:2 + (i + 1) * TRACE_WORDS]
+        api = e[0] & 0xFF
+        lines.append(f"  frame {e[0] >> 8} {api} {WM_API.get(api, '?')}: " + " ".join(f"{x:08x}" for x in e[1:17]))
+        for j in range(2):
+            d = e[17 + j * 13:30 + j * 13]
+            if d[0]:
+                lines.append(f"      [{d[0]:#x}] " + " ".join(f"{x:08x}" for x in d[1:]))
+    return "\n".join(lines)
+
 while True:
     data, addr = s.recvfrom(2048)
+    if data[:4] == b"DSRW":
+        text = trace(data, addr)
+        print(text, flush=True)
+        if log:
+            log.write(text + "\n")
+            log.flush()
+        continue
     if len(data) < 512 or data[:4] != b"DSRS":
         continue
     n = min(len(data), 1024) // 4

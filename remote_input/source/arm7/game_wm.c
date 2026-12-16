@@ -26,6 +26,7 @@
 #include "platform.h"
 #include "wifi/game_net.h"
 #include "wifi/ds_link.h"
+#include "wifi/net.h"
 #include "wifi/wifi.h"
 
 #ifndef GN_TEST
@@ -41,6 +42,9 @@ typedef u32 GnWord; // A word in the game's memory, for example an address.
 #endif
 
 #define WM_API_COUNT       (46u)
+#ifndef GN_TRACE
+#define GN_TRACE           (GAME_NET_DEBUG_REPORTS) // See traceRequest().
+#endif
 #define EXT_START          (0x06000000u)
 #define EXT_END            (0x06040000u)
 #define VRAM_SCAN_END      (0x06020000u)
@@ -725,12 +729,112 @@ static bool isOriginalTable(const GnWord *const table)
 	return same <= WM_API_COUNT - 40;
 }
 
-static GnWord hookFor(const u32 id)
+// Our function for this API ID, or 0 for the original.
+static GnWord handlerFor(const u32 id)
 {
 	for(u32 i = 0; i < sizeof(g_hooks) / sizeof(g_hooks[0]); i++)
 		if(g_hooks[i].id == id) return GN_ADDR(g_hooks[i].func);
 	return 0;
 }
+
+#if GN_TRACE
+/*
+    Debugging: Records every request of the game's wireless manager, with the first words of the memory its pointers
+    point to, and sends them to UDP port GAME_NET_DEBUG_PORT ("DSRW"). For finding out the formats of the requests that
+    local play uses. Every entry of the table goes through a function that records, then calls ours or the original.
+*/
+#define TRACE_SLOTS     16u
+#define TRACE_MSG_WORDS 16u
+#define TRACE_PTRS      2u
+#define TRACE_PTR_WORDS 12u
+#define TRACE_WORDS     (1u + TRACE_MSG_WORDS + TRACE_PTRS * (1u + TRACE_PTR_WORDS))
+#define TRACE_PER_PACKET 5u
+
+static u32 g_trace[TRACE_SLOTS][TRACE_WORDS];
+static volatile u32 g_traceIn, g_traceOut, g_traceDropped, g_traceSeq;
+
+static void traceRequest(const u32 id, const void *const msg)
+{
+	if(g_traceIn - g_traceOut >= TRACE_SLOTS)
+	{
+		g_traceDropped++;
+		return;
+	}
+	u32 *const out = g_trace[g_traceIn % TRACE_SLOTS];
+	memset(out, 0, TRACE_WORDS * 4);
+	out[0] = id | (g_shared.frames & 0xFFFFFFu)<<8;
+	const u8 *const req = (const u8*)msg;
+	for(u32 i = 0; i < TRACE_MSG_WORDS; i++) out[1 + i] = get32(req + i * 4);
+	u32 ptrs = 0;
+	for(u32 i = 1; i < TRACE_MSG_WORDS && ptrs < TRACE_PTRS; i++)
+	{
+		const GnWord addr = out[1 + i];
+		if(!isMainRam(addr)) continue;
+		u32 *const dump = &out[1 + TRACE_MSG_WORDS + ptrs * (1 + TRACE_PTR_WORDS)];
+		dump[0] = addr;
+		const u8 *const data = (const u8*)GN_PTR(addr);
+		for(u32 j = 0; j < TRACE_PTR_WORDS; j++) dump[1 + j] = get32(data + j * 4);
+		ptrs++;
+	}
+	g_traceIn++;
+}
+
+static void traceSend(void)
+{
+	if(g_traceIn == g_traceOut) return;
+	static u32 packet[2 + TRACE_PER_PACKET * TRACE_WORDS]; // Not on the small stack.
+	packet[0] = 0x57525344u; // "DSRW"
+	packet[1] = g_traceSeq++ | g_traceDropped<<16;
+	u32 count = 0;
+	while(count < TRACE_PER_PACKET && g_traceOut != g_traceIn)
+	{
+		memcpy(&packet[2 + count * TRACE_WORDS], g_trace[g_traceOut % TRACE_SLOTS], TRACE_WORDS * 4);
+		g_traceOut++;
+		count++;
+	}
+	netBroadcastUdp(GAME_NET_DEBUG_PORT, packet, (2 + count * TRACE_WORDS) * 4);
+}
+
+static void traceCall(const u32 id, void *const msg)
+{
+	traceRequest(id, msg);
+	const GnWord handler = handlerFor(id);
+	if(handler != 0) ((WmRequestFunc)GN_PTR(handler))(msg);
+	else             callOrig(id, msg);
+}
+
+#define TRACE_FUNC(n) static void trace##n(void *const msg) { traceCall(n, msg); }
+#define TRACE_FUNCS10(t) TRACE_FUNC(t##0) TRACE_FUNC(t##1) TRACE_FUNC(t##2) TRACE_FUNC(t##3) TRACE_FUNC(t##4) \
+                         TRACE_FUNC(t##5) TRACE_FUNC(t##6) TRACE_FUNC(t##7) TRACE_FUNC(t##8) TRACE_FUNC(t##9)
+TRACE_FUNC(0) TRACE_FUNC(1) TRACE_FUNC(2) TRACE_FUNC(3) TRACE_FUNC(4) TRACE_FUNC(5) TRACE_FUNC(6) TRACE_FUNC(7)
+TRACE_FUNC(8) TRACE_FUNC(9) TRACE_FUNCS10(1) TRACE_FUNCS10(2) TRACE_FUNCS10(3) TRACE_FUNC(40) TRACE_FUNC(41)
+TRACE_FUNC(42) TRACE_FUNC(43) TRACE_FUNC(44) TRACE_FUNC(45)
+
+#define TRACE_ADDR(n) GN_ADDR(trace##n)
+#define TRACE_ADDRS10(t) TRACE_ADDR(t##0), TRACE_ADDR(t##1), TRACE_ADDR(t##2), TRACE_ADDR(t##3), TRACE_ADDR(t##4), \
+                         TRACE_ADDR(t##5), TRACE_ADDR(t##6), TRACE_ADDR(t##7), TRACE_ADDR(t##8), TRACE_ADDR(t##9)
+static GnWord traceFor(const u32 id)
+{
+	static const GnWord funcs[WM_API_COUNT] =
+	{
+		TRACE_ADDR(0), TRACE_ADDR(1), TRACE_ADDR(2), TRACE_ADDR(3), TRACE_ADDR(4), TRACE_ADDR(5), TRACE_ADDR(6),
+		TRACE_ADDR(7), TRACE_ADDR(8), TRACE_ADDR(9), TRACE_ADDRS10(1), TRACE_ADDRS10(2), TRACE_ADDRS10(3),
+		TRACE_ADDR(40), TRACE_ADDR(41), TRACE_ADDR(42), TRACE_ADDR(43), TRACE_ADDR(44), TRACE_ADDR(45)
+	};
+	return funcs[id];
+}
+
+// What we put into the table: with tracing, every entry.
+static GnWord hookFor(const u32 id)
+{
+	return traceFor(id);
+}
+#else
+static GnWord hookFor(const u32 id)
+{
+	return handlerFor(id);
+}
+#endif
 
 // The original or already changed by us.
 static bool isOurTable(const GnWord *const table)
@@ -742,10 +846,10 @@ static bool isOurTable(const GnWord *const table)
 
 static void patchTable(GnWord *const table)
 {
-	for(u32 i = 0; i < sizeof(g_hooks) / sizeof(g_hooks[0]); i++)
+	for(u32 id = 0; id < WM_API_COUNT; id++)
 	{
-		const u32 id = g_hooks[i].id;
-		if(table[id] == g_orig[id]) table[id] = GN_ADDR(g_hooks[i].func);
+		const GnWord hook = hookFor(id);
+		if(hook != 0 && table[id] == g_orig[id]) table[id] = hook;
 	}
 }
 
@@ -979,6 +1083,9 @@ void gameWmDebug(u32 *const out)
 
 void gameNetCheck(void)
 {
+#if GN_TRACE
+	gameNetSetTrace(traceSend);
+#endif
 #ifndef GN_TEST
 	if(g_game == 0) g_game = (isTestedGame() ? 1 : 2);
 	if(g_game != 1) return;

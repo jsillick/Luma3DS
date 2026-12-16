@@ -55,6 +55,10 @@ add_test_program(host_test host_test.c "${INC}/host.inc" "${INC}/host2.inc")
 # Nintendo WFC of DS games next to remote input.
 add_test_program(game_wm_test game_wm_test.c "${ROOT}/source/wifi/game_net.c" "${ROOT}/source/wifi/ds_link.c")
 
+# Recording the game's wireless requests (debug builds).
+add_test_program(game_wm_trace_test game_wm_trace_test.c "${ROOT}/source/wifi/game_net.c" "${ROOT}/source/wifi/ds_link.c")
+target_compile_definitions(game_wm_trace_test PRIVATE GAME_NET_DEBUG_REPORTS=1)
+
 # DS local wireless between consoles over the network.
 add_test_program(ds_link_test ds_link_test.c "${ROOT}/source/wifi/ds_link.c")
 
@@ -64,10 +68,10 @@ extract(launcher.inc "${ROOT}/source/arm7/launcher.c" --defines "(VENEER|LDR_|BX
 	"static bool patchKeysArm" "static bool patchKeysThumb" "static u32 patchKeys" "static bool usesSdk5")
 add_test_program(launcher_test launcher_test.c "${INC}/launcher.inc")
 
-foreach(name sim sim_arm11 arm7_test arm11_test host_test launcher_test game_wm_test ds_link_test)
+foreach(name sim sim_arm11 arm7_test arm11_test host_test launcher_test game_wm_test ds_link_test game_wm_trace_test)
 	target_include_directories(${name} PRIVATE "${ROOT}/include")
 endforeach()
-foreach(name sim sim_arm11 host_test game_wm_test ds_link_test)
+foreach(name sim sim_arm11 host_test game_wm_test ds_link_test game_wm_trace_test)
 	sanitize(${name} -fsanitize=address,undefined)
 endforeach()
 sanitize(arm7_test -fsanitize=undefined)
@@ -104,6 +108,7 @@ add_test(NAME menu COMMAND host_test)
 add_test(NAME launcher COMMAND launcher_test)
 add_test(NAME game_wfc COMMAND game_wm_test)
 add_test(NAME ds_link COMMAND ds_link_test)
+add_test(NAME game_wm_trace COMMAND game_wm_trace_test)
 add_test(NAME firmware COMMAND firmware_test)
 add_test(NAME settings COMMAND settings_test)
 # The finished program.
