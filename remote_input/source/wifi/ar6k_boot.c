@@ -367,6 +367,8 @@ u32 AR6K_restartFirmware(Ar6kBootInfo *const info)
 #else
 	// The 3DS side leaves its firmware in the RAM and AR6K_sdioInit() doesn't damage it. So only upload ours if that one
 	// doesn't start. Later we don't know what happened to the chip.
+	// The same in DS and DSi mode. In DS mode AR6K_powerOn() first takes the chip back from the radio of the DS, which
+	// doesn't touch the RAM either (test 18). Not tested on a console in DS mode yet.
 	static bool first = true;
 	if(first || fw == NULL)
 	{

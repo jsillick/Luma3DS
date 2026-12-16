@@ -314,9 +314,17 @@ void TMIO_init(void) {}
 void TMIO_deinit(void) {}
 void TMIO_initPort(TmioPort *const p, const u8 n) { memset(p, 0, sizeof(*p)); p->portNum = n; }
 void TMIO_powerupSequence(TmioPort *const p) { (void)p; coYield(); }
+#ifndef __ARM11__
+// In DS mode the 3DS side leaves the antenna with the radio of the DS. The chip doesn't answer then. Switching it back
+// doesn't touch the firmware in the RAM (test 18).
+static bool dsRadio(void) { return (*(vu16*)0x4004C04 & 0x100) != 0; }
+#else
+static bool dsRadio(void) { return false; }
+#endif
 u32 TMIO_sendCommand(TmioPort *const port, const u16 cmd, const u32 arg)
 {
-	coPoll(); const u32 a = arg>>9 & 0x1FFFF, func = arg>>28 & 7;
+	coPoll(); if(dsRadio()) return STATUS_ERR_CMD_TIMEOUT;
+	const u32 a = arg>>9 & 0x1FFFF, func = arg>>28 & 7;
 	switch(cmd & 63)
 	{
 		case 0: return 0;
@@ -347,7 +355,7 @@ u32 TMIO_sendCommandTwice(TmioPort *const port, const u16 cmd, const u32 arg1, c
 {
 	coPoll();
 	if((cmd & 63) != 52 || arg1 != (1u<<31 | 2u<<9) || arg2 != (arg1 | 2)) FAIL("twice %X %X", arg1, arg2);
-	if(!selected) return STATUS_ERR_CMD_TIMEOUT;
+	if(!selected || dsRadio()) return STATUS_ERR_CMD_TIMEOUT;
 	func0[2] = arg2; func1Off = false; port->resp[0] = 0x1000;
 	return 0;
 }
@@ -393,11 +401,14 @@ int main(int argc, char **argv)
 #endif
 	memcpy(g_shared.networks[1].ssid, "Home", 4); g_shared.networks[1].ssidSize = 4; memcpy(g_shared.networks[1].pmk, PMK, 32);
 #ifndef __ARM11__
-	// DSi mode with a firmware file: The first start uses the firmware in the chip and only uploads ours if it doesn't start.
-	if(strcmp(mode, "reuse") == 0 || strcmp(mode, "damaged") == 0)
+	// With a firmware file: The first start uses the firmware in the chip and only uploads ours if it doesn't start. The
+	// same in DSi mode and in DS mode (_ds), where the antenna is still switched to the radio of the DS.
+	if(strncmp(mode, "reuse", 5) == 0 || strncmp(mode, "damaged", 7) == 0)
 	{
-		const bool damaged = mode[0] == 'd';
+		const bool damaged = mode[0] == 'd', ds = strstr(mode, "_ds") != NULL;
+		*(vu16*)0x4004C04 = (ds ? 0x101 : 0x001);
 		ramFw = !damaged; setFirmware(); connectOk();
+		CHECK(*(vu16*)0x4004C04 == 1); // The chip belongs to us now.
 		printf("first start: uploads %u, failed restarts %u\n", uploads, ramBootFails);
 		CHECK(uploads == damaged && ramBootFails == damaged && boots == 1);
 		input(0xFFE, 0x2000000, 0x800800, false); step(1); CHECK(inputRedirectionGetPressed() == 1);
