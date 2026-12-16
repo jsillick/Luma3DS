@@ -36,6 +36,7 @@ endfunction()
 
 # The Wi-Fi code against a simulated chip and router.
 add_test_program(sim sim.c ${WIFI} "${ROOT}/source/wifi/game_net.c")
+target_compile_definitions(sim PRIVATE GAME_NET_DEBUG_REPORTS=1)
 add_test_program(sim_arm11 sim.c ${WIFI})
 target_compile_definitions(sim_arm11 PRIVATE __ARM11__)
 

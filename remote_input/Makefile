@@ -10,8 +10,10 @@ include $(DEVKITARM)/base_rules
 BUILD	:=	build
 OUT		:=	bin
 
+# 1: Status reports over the network, see game_net.h.
+GAME_NET_DEBUG_REPORTS ?= 0
 CFLAGS	:=	-g -O2 -DNDEBUG -std=gnu11 -Wall -Wextra -Werror -ffreestanding -fomit-frame-pointer \
-			-ffunction-sections -fdata-sections -Iinclude
+			-ffunction-sections -fdata-sections -Iinclude -DGAME_NET_DEBUG_REPORTS=$(GAME_NET_DEBUG_REPORTS)
 LDFLAGS	:=	-g -nostdlib -Wl,--gc-sections
 # Only memcpy() and similar from newlib. There is no startup code and no system
 LIBS	:=	-lc -lgcc

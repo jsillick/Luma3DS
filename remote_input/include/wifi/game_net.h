@@ -56,7 +56,10 @@ const GameNetStats* gameNetGetStats(void);
 // ARM7 only, see game_wm.c. Called by the host once per frame and after each run(), see DsrShared.netCheck.
 void gameNetCheck(void);
 
-// Debugging: Once a second the core broadcasts what fill() puts into 128 words, to UDP port GAME_NET_DEBUG_PORT.
+// Debugging: Off by default because sending is slow (lag in games). If on, once a second the core broadcasts what fill() puts into 128 words, to UDP port GAME_NET_DEBUG_PORT.
+#ifndef GAME_NET_DEBUG_REPORTS
+#define GAME_NET_DEBUG_REPORTS (0)  // make GAME_NET_DEBUG_REPORTS=1
+#endif
 #define GAME_NET_DEBUG_PORT  (4951u)
 #define GAME_NET_DEBUG_WORDS (256u)
 typedef void (*GameNetDebugFunc)(u32 *const out);

@@ -172,6 +172,7 @@ void gameNetSetDebugDefault(const GameNetDebugFunc fill)
 
 void gameNetDebugTick(const u32 ms)
 {
+	if(!GAME_NET_DEBUG_REPORTS) return;
 	g_debugMs += ms;
 	if(g_debugMs < 1000) return;
 	g_debugMs = 0;
