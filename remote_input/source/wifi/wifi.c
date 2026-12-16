@@ -23,6 +23,7 @@
 #include "wifi/ar6k_htc.h"
 #include "wifi/ar6k_sdio.h"
 #include "wifi/ar6k_wmi.h"
+#include "wifi/game_net.h"
 #include "wifi/input_redirection.h"
 #include "wifi/net.h"
 #include "wifi/wpa.h"
@@ -45,6 +46,8 @@ static bool g_running = false;
 static u32 g_sendError = 0;
 static bool g_chipReady = false; // Only the connection was lost. The chip still works.
 static u16 g_lastChannel = 0;
+static Ar6kAp g_ap;              // The one we are connected to, for the game.
+static bool g_macValid = false;
 
 
 
@@ -201,6 +204,7 @@ static u32 connectFrom(const u16 channel)
 	TRY(found);
 	g_lastChannel    = ap.channel;
 	g_status.channel = ap.channel;
+	g_ap = ap;
 	g_status.snr     = ap.snr;
 
 	aesPrepare();
@@ -319,6 +323,7 @@ static u32 startAll(void)
 	TRY(AR6K_htcStart());
 	g_status.step = WIFI_STEP_WMI;
 	TRY(AR6K_wmiStart());
+	g_macValid = true;
 	TRY(wifiConnect());
 	return wifiStartNetwork();
 }
@@ -362,6 +367,9 @@ u32 wifiUpdate(const u32 ms)
 
 		if(packet.kind == AR6K_PACKET_DATA) curTry()->dataPackets++;
 		if(packet.kind == AR6K_PACKET_DATA) netHandle(packet.src, packet.type, packet.data, packet.size);
+#ifndef __ARM11__
+		gameNetHandle(&packet);
+#endif
 	}
 	if(res == AR6K_ERR_TIMEOUT) res = 0; // No more packets.
 	g_shared.burst[i < 7 ? i : 7]++;
@@ -371,6 +379,9 @@ u32 wifiUpdate(const u32 ms)
 		netTick(ms);
 		inputRedirectionTick(ms);
 		res = g_sendError;
+#ifndef __ARM11__
+		if(res == 0 && netGetIp() != NULL) res = gameNetSend();
+#endif
 		if(res == 0 && netIsLost()) res = WIFI_ERR_LOST;
 	}
 #ifndef __ARM11__ // It waits too long before the next try. Nobody would empty the mailbox of the chip.
@@ -399,4 +410,16 @@ void wifiStop(void)
 const u8* wifiGetIp(void)
 {
 	return (g_running ? netGetIp() : NULL);
+}
+
+bool wifiGetAp(Ar6kAp *const out)
+{
+	if(wifiGetIp() == NULL) return false;
+	*out = g_ap;
+	return true;
+}
+
+const u8* wifiGetMac(void)
+{
+	return (g_macValid ? AR6K_wmiGetMac() : NULL);
 }

@@ -30,7 +30,7 @@ extern "C"
 // Returns the same errors as ar6k_sdio.h/ar6k_boot.h or this one.
 #define AR6K_ERR_PROTOCOL  (7u) // Unexpected data from the chip.
 
-#define AR6K_HTC_MAX_SEND  (1024u)
+#define AR6K_HTC_MAX_SEND  (1600u) // Ethernet frames of the game. The mailbox has 2048 bytes.
 
 // Services for AR6K_htcGetEndpoint().
 typedef enum

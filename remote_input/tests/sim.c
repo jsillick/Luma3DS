@@ -13,6 +13,7 @@
 #include "wifi/wpa_crypto.h"
 #include "wifi/input_redirection.h"
 #include "wifi/net.h"
+#include "wifi/game_net.h"
 
 #ifdef __ARM11__
 u32 g_ioBase;
@@ -159,7 +160,7 @@ static void dhcp(const u8 *req, u8 type)
 	static const u8 all[4] = {255, 255, 255, 255}, bc[6] = {255, 255, 255, 255, 255, 255};
 	udp(ROUTER, all, bc, 67, 68, d, sizeof(d), false);
 }
-static u32 disconnects, boots, discovers[2];
+static u32 disconnects, boots, discovers[2], gameFrames, gameBytes;
 static bool arpAnswers; static u32 questions;
 static void fromHost(const u8 *f)
 {
@@ -242,6 +243,7 @@ static void fromHost(const u8 *f)
 		if(memcmp(p + 28 + 12, OURS, 4) == 0) { if(t != 3 || memcmp(p + 12, OURS, 4) != 0) FAIL("renewal"); renewals++; }
 		if(!dhcpSilent) dhcp(p + 28, t == 1 ? 2 : 5);
 	}
+	else if(type == 0x800 && p[9] == 6) { gameFrames++; gameBytes += (d[14]<<8 | d[15]) - 8; } // TCP of the game.
 	else if(type == 0x806)
 	{
 		if(p[7] == 1 && memcmp(p + 24, ROUTER, 4) == 0)
@@ -413,6 +415,36 @@ int main(int argc, char **argv)
 		CHECK(uploads == damaged && ramBootFails == damaged && boots == 1);
 		input(0xFFE, 0x2000000, 0x800800, false); step(1); CHECK(inputRedirectionGetPressed() == 1);
 		wifiStop(); connectOk(); CHECK(uploads == (u32)damaged + 1 && ramBootFails == damaged); // Later starts always upload.
+		printf("OK\n"); return 0;
+	}
+#endif
+#ifndef __ARM11__
+	// Frames of the game's own network code (Nintendo WFC) next to remote input.
+	if(strcmp(mode, "game") == 0)
+	{
+		connectOk(); step(1);
+		const u8 other[4] = {192, 168, 1, 99}, tcp[20] = {0x45, 0, 0, 20, 0, 0, 0, 0, 64, 6};
+		udp(ROUTER, OURS, MAC, 5000, 5001, "x", 1, false); step(1); CHECK(gameNetPeek() == NULL); // Off by default.
+		gameNetEnable(true);
+		input(0xFFE, 0x2000000, 0x800800, false); step(1); CHECK(inputRedirectionGetPressed() == 1 && gameNetPeek() == NULL);
+		udp(ROUTER, other, MAC, 53, 5001, "dns", 3, false); step(1);
+		const GameFrame *f = gameNetPeek();
+		CHECK(f != NULL && f->type == 0x800 && f->size == 31 && memcmp(f->src, AP, 6) == 0 && memcmp(f->dst, MAC, 6) == 0);
+		CHECK(memcmp(f->data + 16, other, 4) == 0 && memcmp(f->data + 28, "dns", 3) == 0);
+		gameNetPop(); CHECK(gameNetPeek() == NULL);
+		for(int i = 0; i < 6; i++) udp(ROUTER, other, MAC, 80, 5001, "y", 1, false);
+		step(1); CHECK(gameNetGetStats()->rxDropped == 2);
+		for(int i = 0; i < 4; i++) { CHECK(gameNetPeek() != NULL); gameNetPop(); }
+		CHECK(gameNetPeek() == NULL && gameNetGetStats()->received == 5);
+		// Sending, also as big as ethernet allows. Byte by byte, so it takes some frames.
+		static u8 big[1500]; memcpy(big, tcp, 20); big[2] = 1500>>8; big[3] = 1500 & 0xFF;
+		CHECK(gameNetQueue(AP, 0x800, big, 1500)); CHECK(gameNetQueue(AP, 0x800, tcp, 20));
+		CHECK(!gameNetQueue(AP, 0x800, big, 1501));
+		step(3); CHECK(gameFrames == 2 && gameBytes == 1520 && gameNetGetStats()->sent == 2);
+		input(0xFFD, 0x2000000, 0x800800, false); step(1); CHECK(inputRedirectionGetPressed() == 2);
+		for(int i = 0; i < 5; i++) gameNetQueue(AP, 0x800, tcp, 20);
+		CHECK(gameNetGetStats()->txDropped == 2); step(4); CHECK(gameFrames == 6);
+		gameNetEnable(false); udp(ROUTER, other, MAC, 80, 5001, "z", 1, false); step(1); CHECK(gameNetPeek() == NULL);
 		printf("OK\n"); return 0;
 	}
 #endif

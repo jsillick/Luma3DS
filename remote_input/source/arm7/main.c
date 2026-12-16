@@ -11,6 +11,7 @@
 #include "platform.h"
 #include "wifi/input_redirection.h"
 #include "wifi/wifi.h"
+#include "wifi/game_net.h"
 
 #define REG_VCOUNT     (*(vu16*)0x04000006)
 #define LINES          (263u)
@@ -274,6 +275,9 @@ void run(uint32_t lines)
 	const bool first = g_sp == NULL;
 	if(first)
 	{
+		g_shared.netCheck = gameNetCheck;
+		g_shared.netMagic = DSR_NET_MAGIC;
+
 		for(u32 i = 0; i < STACK_WORDS; i++) g_stack[i] = STACK_PATTERN;
 
 		// What coSwitch() expects: r4-r11 and the address to continue at.

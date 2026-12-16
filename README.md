@@ -80,7 +80,7 @@ So far this has only been tested on a New Nintendo 2DS XL with Pokémon games.
 **Going to the HOME Menu or turning off the console closes a DS game. Progress that isn't saved is lost.**
 
 Limits of DS games:
-* The wireless features don't work, see below.
+* The wireless features don't work, see below. Pokémon Diamond, Pearl, Platinum, HeartGold and SoulSilver are an exception for Nintendo Wi-Fi Connection (not tested on a console yet).
 * The sound may stop for a moment when it connects. If the connection is lost, for example after closing the console, it connects again by itself. It gives up after about 7 minutes without success, or if the first connection fails.
 * It looks for known code in the game. If it doesn't find it, the game starts normally without remote input. There is no message.
 * Cartridges with extra DSi features run in DSi mode. Of these, only Pokémon Black, White, Black 2 and White 2 have been tested.
@@ -92,6 +92,8 @@ Limits of DS games:
 Remote input and the game need the same Wi-Fi hardware, so only one of them can use it. **Local multiplayer, trading, DS Download Play and Nintendo Wi-Fi Connection (also its replacements) don't work** while remote input is on, even if it can't connect. For the game it looks like nobody else is nearby, and Nintendo Wi-Fi Connection shows an error. If the wireless code of a game isn't recognized, the game may show a communication error or disturb remote input.
 
 To use these features, close the game, stop InputRedirection in Rosalina and start the game again.
+
+**Experimental, not tested on a console yet:** Pokémon Diamond, Pearl, Platinum, HeartGold and SoulSilver can use Nintendo Wi-Fi Connection replacements while remote input is on. Their requests for it are answered with the network that remote input is connected to, and their data goes over that connection. For the game it is an open network, so set up one of its connections in its Nintendo WFC settings: search for an access point, pick your network and save it without security, and enter the DNS server of the replacement. Local wireless still doesn't work.
 
 ### Tests
 
@@ -156,7 +158,7 @@ This software is licensed under the terms of the GPLv3. You can find a copy of t
 
 Files in the GDB stub are instead triple-licensed as MIT or "GPLv2 or any later version", in which case it's specified in the file header. PM, SM, PXI reimplementations are also licensed under MIT.
 
-Parts of `remote_input` are based on DSiWifi, which uses the MIT license, see [remote_input/dsiwifi_license.txt](remote_input/dsiwifi_license.txt).
+Parts of `remote_input` are based on DSiWifi, which uses the MIT license, see [remote_input/dsiwifi_license.txt](remote_input/dsiwifi_license.txt). `remote_input/source/arm7/game_wm.c` is based on gen4-wpa, which uses the Apache License 2.0, see [remote_input/gen4wpa_license.txt](remote_input/gen4wpa_license.txt).
 
 ## Credits
 

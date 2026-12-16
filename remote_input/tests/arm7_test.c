@@ -31,6 +31,7 @@ static WifiStep g_failStep = WIFI_STEP_SCAN;
 static bool g_on;
 static const u8 IP[4] = {192, 168, 1, 77};
 const WifiStatus* wifiGetStatus(void) { return &g_status; }
+void gameNetCheck(void) {}
 const u8* wifiGetIp(void) { return g_on ? IP : NULL; }
 u32 wifiStart(void)
 {

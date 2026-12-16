@@ -11,6 +11,7 @@
 #include "platform.h"
 #include "drivers/tmio.h"
 #include "launcher.h"
+#include "wifi/game_net.h"
 
 #define REG_VCOUNT      (*(vu16*)0x04000006)
 #define REG_TIMER(n)    (*(vu16*)(0x04000100 + (n) * 4))
@@ -528,6 +529,7 @@ static void newVblank(void)
 			if(!g_shared.connected) lostConnection();
 			break;
 	}
+	if(g_hostStatus.state == RUNNING || g_hostStatus.state == CONNECTING) gameNetCheck();
 	checkHomePower(false, 0);
 	openMenu();
 	updateStatus();
@@ -543,7 +545,11 @@ static void newKeys(u16 *const extKeys, const u16 value)
 	if(g_hostStatus.state != RUNNING) return;
 
 	// Interrupts are handled one after the other so this can't happen while the core is already running.
-	if(REG_VCOUNT <= KEY_LAST_LINE) runCore(KEY_LINES);
+	if(REG_VCOUNT <= KEY_LAST_LINE)
+	{
+		runCore(KEY_LINES);
+		gameNetCheck();
+	}
 	const u32 pressed = g_shared.pressed;
 	dsrKeys.everPressed |= pressed;
 	*(vu16*)((u32)extKeys - 0x30) &= ~(pressed & 0x3FF);
