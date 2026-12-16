@@ -177,7 +177,9 @@ class Paced:
                 self.pending.pop(0)
             return
         if not self.pending and now - self.last_send >= self.KEEPALIVE and self.tokens >= 1.0:
-            self._send(now, new_seq=True)
+            # Same sequence number: the DS counts a lost keep-alive as nothing, so "Lost" and "Received %" only
+            # show missed input changes.
+            self._send(now, new_seq=False)
 
 
 def open_raw(iface):

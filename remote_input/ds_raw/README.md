@@ -46,7 +46,11 @@ InputRedirection packet. Each frame is sent twice and every 50 ms, because nothi
 - So the sender now paces itself (`--pace 8`, the default): a change goes out at once and twice more within
   180 ms, otherwise a keep-alive every 160 ms. `--pace 0` restores the old fixed-rate sending.
 
+- Live control through `bridge` works. A button held for 20-30 s stays on, even though only ~80% of single
+  keep-alive frames arrive. Keep-alives reuse the last sequence number, so "Lost" only counts missed changes.
+
 ## Open points
 
-- Untested on hardware so far. Injection through `rt2500usb` on a current kernel is the main unknown.
+- The dongle's ~10 frames/s limit (rt2500usb queue). A different injection-capable adapter may remove it.
+- `prebuilt/` holds a test build for hardware testing; remove it before merging.
 - The test app uses DSWiFi for the radio. The nds-bootstrap version needs its own minimal driver (RX only).

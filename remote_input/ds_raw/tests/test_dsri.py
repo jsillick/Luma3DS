@@ -128,6 +128,8 @@ class PythonSide(unittest.TestCase):
         self.run_paced(paced, clock, 10.0)
         # 3 for the change, then one every 250 ms.
         self.assertTrue(60 <= len(sock.frames) <= 66, len(sock.frames))
+        seqs = {dri.parse_dsri(dri.strip_radiotap(f))[0] for f in sock.frames}
+        self.assertEqual(seqs, {1})  # Keep-alives repeat the last change's sequence number.
 
     def test_paced_never_exceeds_rate(self):
         sock, clock, paced = self.make_paced(rate=8.0)
