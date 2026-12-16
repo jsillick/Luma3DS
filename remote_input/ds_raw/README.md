@@ -44,7 +44,7 @@ InputRedirection packet. Each frame is sent twice and every 50 ms, because nothi
   flush". Sending faster loses the rest: 1 copy every 10 ms gave 10% received, 1 copy every 125 ms gave 75-85%.
 - Distance and the RX filter made no difference.
 - So the sender now paces itself (`--pace 8`, the default): a change goes out at once and twice more within
-  180 ms, otherwise a keep-alive every 250 ms. `--pace 0` restores the old fixed-rate sending.
+  180 ms, otherwise a keep-alive every 160 ms. `--pace 0` restores the old fixed-rate sending.
 
 ## Open points
 

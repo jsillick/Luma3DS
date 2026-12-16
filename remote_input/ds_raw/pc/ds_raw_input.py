@@ -127,7 +127,7 @@ class Paced:
     Call update() whenever the input may have changed and poll() often (every few ms)."""
 
     REPEAT_DELAYS = (0.06, 0.18)
-    KEEPALIVE = 0.25   # The DS releases everything after 0.5 s without a frame.
+    KEEPALIVE = 0.16   # The DS releases everything after 0.5 s without a frame: survive two lost keep-alives.
     BURST = 3
 
     def __init__(self, sender, rate=8.0, clock=time.monotonic):

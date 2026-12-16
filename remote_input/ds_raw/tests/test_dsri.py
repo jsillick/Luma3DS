@@ -127,7 +127,7 @@ class PythonSide(unittest.TestCase):
         paced.update(dri.luma_packet())
         self.run_paced(paced, clock, 10.0)
         # 3 for the change, then one every 250 ms.
-        self.assertTrue(38 <= len(sock.frames) <= 44, len(sock.frames))
+        self.assertTrue(60 <= len(sock.frames) <= 66, len(sock.frames))
 
     def test_paced_never_exceeds_rate(self):
         sock, clock, paced = self.make_paced(rate=8.0)
@@ -146,7 +146,7 @@ class PythonSide(unittest.TestCase):
         for i in range(40):  # Stick noise in the dead zone while A is held, a new packet every 50 ms.
             paced.update(dri.luma_packet(buttons=1, cpad=(0x800 + (i % 7) * 20) | (0x800 - i % 5) << 12))
             self.run_paced(paced, clock, 0.05)
-        self.assertLessEqual(len(sock.frames) - n, 9)  # Keep-alives only, every 250 ms.
+        self.assertLessEqual(len(sock.frames) - n, 14)  # Keep-alives only.
 
     def test_ds_view_matches_c(self):
         if LIB is None:
