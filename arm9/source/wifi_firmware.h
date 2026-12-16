@@ -28,6 +28,6 @@
 
 #include "types.h"
 
-// Nintendo's firmware for the Wi-Fi chip, taken from the NWM system module on the NAND. The programs in remote_input/ need
-// it because the module isn't running in DS mode. Returns the size or 0 on errors. out must be aligned to 4 bytes.
+// Nintendo's firmware for the Wi-Fi chip, taken from the NWM system module on the NAND. Only GBA games need it (see
+// agb_remote_input.c) because the chip has just been reset there. DS games restart the one that is still in the chip. Returns the size or 0 on errors. out must be aligned to 4 bytes.
 u32 readWifiFirmware(void *out, u32 maxSize);

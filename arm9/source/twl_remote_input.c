@@ -30,7 +30,6 @@
 #include "memory.h"
 #include "crypto.h"
 #include "fs.h"
-#include "wifi_firmware.h"
 #include "wifi_settings.h"
 #include "twl_remote_input_bin.h"
 
@@ -108,21 +107,20 @@ void addTwlRemoteInput(u8 *code, u32 codeSize, bool enabled)
     u8 *launcher = findLauncher(code, codeSize);
     if(launcher == NULL) return;
 
-    // Behind 4 empty bytes: DslFile, the program, the firmware of the Wi-Fi chip. On errors only the font is lost.
+    // Behind 4 empty bytes: DslFile and the program. The program doesn't get a copy of the firmware of the Wi-Fi chip.
+    // It restarts the one that the 3DS side has left in the chip, see AR6K_restartFirmware().
     u8 *extra = launcher + FONT_OFFSET;
     DslFile *file = (DslFile *)(extra + 4);
     u8 *program = (u8 *)(file + 1);
     const u32 programSize = (twl_remote_input_bin_size + 3) & ~3;
-    const u32 maxFirmwareSize = FONT_SIZE - 4 - sizeof(DslFile) - programSize;
-    const u32 firmwareSize = readWifiFirmware(program + programSize, maxFirmwareSize);
-    if(firmwareSize == 0) return;
+    if(4 + sizeof(DslFile) + programSize > FONT_SIZE) return;
 
     memcpy(program, twl_remote_input_bin, twl_remote_input_bin_size);
     memset(program + twl_remote_input_bin_size, 0, programSize - twl_remote_input_bin_size);
     setWantedIp(program, programSize);
     file->magic = DSL_FILE_MAGIC;
     file->coreSize = programSize;
-    file->firmwareSize = firmwareSize;
+    file->firmwareSize = 0;
     file->unused = 0;
 
     struct
@@ -132,11 +130,11 @@ void addTwlRemoteInput(u8 *code, u32 codeSize, bool enabled)
     } *header = (void *)program;
     // Not done by the program itself because it doesn't have the time, see launcher.s.
     header->info.coreSize = programSize;
-    header->info.firmwareSize = firmwareSize;
+    header->info.firmwareSize = 0;
     header->info.sum = dsrCalcSumAt(&header->core, (const u32 *)(program + programSize));
 
     const u32 bootOffset = header->info.boot - header->core.startAddr;
-    const u32 fileSize = sizeof(DslFile) + programSize + firmwareSize;
+    const u32 fileSize = sizeof(DslFile) + programSize;
     memset(extra, 0, 4);
     *(u32 *)(launcher + EXTRA_OFFSET_OFFSET) = FONT_OFFSET;
     *(u32 *)(launcher + EXTRA_SIZE_OFFSET) = (4 + fileSize + 0x1FF) & ~0x1FF;

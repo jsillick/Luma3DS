@@ -33,13 +33,7 @@ launcherBoot:
     sub r1, r1, r2
     sub r0, r0, r1              @ The program in the file
     ldr r12, [r0, #-12]         @ coreSize
-    ldr lr, [r0, #-8]           @ firmwareSize
-    add r1, r0, r12             @ The firmware behind it
     add r3, r2, r12
-    copyBlocks
-    mov r0, r1
-    ldr r2, =__run_end__
-    add r3, r2, lr
     copyBlocks
     ldr pc, =bootCopied
 

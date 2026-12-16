@@ -85,7 +85,7 @@ static u32 calcSum(void)
 	return dsrCalcSum((const DsrHeader*)__run_start__);
 }
 
-// Called by launcher.s after it has copied us and the firmware here.
+// Called by launcher.s after it has copied us here.
 void launcherInstall(void)
 {
 	static const u32 entries[2] = {DSL_ARM7_ENTRY, DSL_ARM9_ENTRY};
@@ -321,8 +321,6 @@ static bool prepare(const u32 *const header)
 		.menu      = &g_menu
 	};
 	g_valueBits = g_title ? BIT(4) : 0; // DSi mode, see host.c.
-	g_shared.firmware     = (const u8*)__run_end__;
-	g_shared.firmwareSize = g_info.firmwareSize;
 	if(!g_title) hostUseLauncher();
 	hostInit(&config);
 	if(!hostHasNetworks()) return false;

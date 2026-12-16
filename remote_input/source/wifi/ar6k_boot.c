@@ -63,6 +63,7 @@
 
 #define BOARD_VERSION         (0x10u) // Offset in the board data.
 
+#ifdef __ARM11__
 #define STUB_EXEC_OFFSET      (0x400000u) // RAM is mirrored here for code.
 
 #define FW_MAGIC              (0x57463641u) // "A6FW"
@@ -87,6 +88,7 @@ typedef struct
 	u8 data[];
 } FwFile;
 static_assert(sizeof(FwFile) == 36, "Error: FwFile has the wrong size!");
+#endif
 
 
 #define TRY(expr)  do {const u32 tryRes = (expr); if(tryRes != 0) return tryRes;} while(0)
@@ -198,6 +200,7 @@ static u32 bmiSetRegBits(const u32 addr, const u32 bits)
 	return bmiWriteReg(addr, val | bits);
 }
 
+#ifdef __ARM11__
 static u32 bmiLzStart(const u32 addr)
 {
 	const u32 cmd[2] = {BMI_LZ_STREAM_START, addr};
@@ -244,8 +247,10 @@ static const FwFile* getFirmware(void)
 
 	return (left == 0 ? fw : NULL);
 }
+#endif
 
-// Same as for GBA games in Luma3DS.
+#ifdef __ARM11__
+// Only for GBA games. In DS mode there is no copy of the firmware in our memory, see AR6K_restartFirmware().
 static u32 upload(const FwFile *const fw)
 {
 	const u8 *data[FW_NUM_PARTS];
@@ -267,8 +272,7 @@ static u32 upload(const FwFile *const fw)
 	TRY(bmiWriteMem(fw->parts[FW_DATA].addr, data[FW_DATA], fw->parts[FW_DATA].size));
 	return bmiWriteMem32(AR6K_HOST_INTEREST + HI_DSET_LIST_HEAD, fw->parts[FW_DATA].addr);
 }
-
-#ifndef __ARM11__
+#else
 // Test only: Is the firmware still there?
 static u32 dumpRam(volatile u32 *const out)
 {
@@ -285,8 +289,12 @@ static u32 dumpRam(volatile u32 *const out)
 #endif
 
 // Same steps as calico (devkitPro) and DSiWifi (Max Thomas).
-// fw: NULL restarts what is in the RAM of the chip.
+// ARM7: Restarts what is in the RAM of the chip. ARM11: Uploads fw first.
+#ifdef __ARM11__
 static u32 restart(Ar6kBootInfo *const info, const FwFile *const fw)
+#else
+static u32 restart(Ar6kBootInfo *const info)
+#endif
 {
 	*info = (Ar6kBootInfo){0};
 	info->step = 1;
@@ -317,14 +325,10 @@ static u32 restart(Ar6kBootInfo *const info, const FwFile *const fw)
 #endif
 	TRY(bmiWriteReg(SOC_CPU_CLOCK, 0));
 
+#ifdef __ARM11__
 	info->step = 9;
-	if(fw != NULL)
-	{
-		TRY(upload(fw));
-#ifndef __ARM11__ // These stay 0 if nothing was uploaded.
-		if(g_shared.failures == 0) TRY(dumpRam(&g_shared.ram[4]));
+	TRY(upload(fw));
 #endif
-	}
 
 	info->step = 5;
 	TRY(bmiWriteMem32(AR6K_HOST_INTEREST + HI_MBOX_IO_BLOCK_SIZE, AR6K_BLOCK_SIZE));
@@ -344,7 +348,11 @@ static u32 restart(Ar6kBootInfo *const info, const FwFile *const fw)
 		u32 ready;
 		TRY(AR6K_diagRead32(AR6K_HOST_INTEREST + HI_BOARD_DATA_INITED, &ready));
 		if(ready != 0) break;
+#ifdef __ARM11__
 		if(getMs() - start > 3000) return AR6K_ERR_TIMEOUT;
+#else
+		if(getMs() - start > 3000) return AR6K_ERR_NO_FW; // Most likely the firmware isn't there anymore.
+#endif
 
 		TIMER_sleepMs(1);
 	}
@@ -357,27 +365,21 @@ static u32 restart(Ar6kBootInfo *const info, const FwFile *const fw)
 
 u32 AR6K_restartFirmware(Ar6kBootInfo *const info)
 {
-	const FwFile *const fw = getFirmware();
 #ifdef __ARM11__
+	const FwFile *const fw = getFirmware();
 	if(fw == NULL)
 	{
 		*info = (Ar6kBootInfo){0};
 		return AR6K_ERR_FW_FILE;
 	}
+	return restart(info, fw);
 #else
-	// The 3DS side leaves its firmware in the RAM and AR6K_sdioInit() doesn't damage it. So only upload ours if that one
-	// doesn't start. Later we don't know what happened to the chip.
+	// Only restarts the firmware that the 3DS side has left in the chip's RAM. AR6K_powerOn() and AR6K_sdioInit() don't
+	// damage it (test 18). The 3DS side has already run it before, so restarting it again after our own use should work
+	// the same way (only tested in the simulator). There is no copy of
+	// the firmware in our memory to upload instead: It cost up to 64 KB of RAM, which a DS or DSi doesn't have to spare.
 	// The same in DS and DSi mode. In DS mode AR6K_powerOn() first takes the chip back from the radio of the DS, which
 	// doesn't touch the RAM either (test 18). Not tested on a console in DS mode yet.
-	static bool first = true;
-	if(first || fw == NULL)
-	{
-		first = false;
-		const u32 res = restart(info, NULL);
-		if(res == 0 || fw == NULL) return res;
-
-		coBlock(true);
-	}
+	return restart(info);
 #endif
-	return restart(info, fw);
 }

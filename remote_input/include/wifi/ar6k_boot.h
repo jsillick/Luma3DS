@@ -32,6 +32,7 @@ extern "C"
 #define AR6K_ERR_RESET     (5u) // The chip didn't restart.
 #define AR6K_ERR_BOARD     (6u) // The board data is invalid.
 #define AR6K_ERR_FW_FILE   (14u) // ARM11 only: The firmware is missing or invalid.
+#define AR6K_ERR_NO_FW     (16u) // ARM7 only: The firmware in the chip's RAM didn't start. Only restarting DS mode helps.
 
 // Chip RAM with parameters shared between the firmware and us.
 #define AR6K_HOST_INTEREST  (0x520000u)
@@ -51,8 +52,8 @@ u32 AR6K_mboxRead32(u32 *const out);
 // Asks the boot ROM for the chip version. Only before the firmware is started.
 u32 AR6K_bmiGetTargetId(u32 *const version, u32 *const type);
 
-// Uploads the firmware and starts it. On ARM7 the first call restarts the one that is already in the chip's RAM and only
-// uploads ours if that fails. It's also the only one if there is no file.
+// ARM11: Uploads the firmware and starts it. ARM7: Restarts the firmware that is already in the chip's RAM, there is
+// nothing to upload.
 // Function 1 must be enabled.
 u32 AR6K_restartFirmware(Ar6kBootInfo *const info);
 
