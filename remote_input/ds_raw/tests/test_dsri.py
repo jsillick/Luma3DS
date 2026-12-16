@@ -94,6 +94,14 @@ class PythonSide(unittest.TestCase):
         seqs = [dri.parse_dsri(dri.strip_radiotap(f))[0] for f in sock.frames]
         self.assertEqual(seqs, [1, 1, 1, 2, 2, 2])
 
+    def test_gap_between_copies(self):
+        sock = FakeSock()
+        s = dri.Sender(sock, repeats=3, gap=0.01)
+        t = __import__("time").monotonic()
+        s.send(dri.luma_packet())
+        self.assertGreaterEqual(__import__("time").monotonic() - t, 0.019)
+        self.assertEqual(len(sock.frames), 3)
+
     def test_seq_wraps(self):
         sock = FakeSock()
         s = dri.Sender(sock, repeats=1)

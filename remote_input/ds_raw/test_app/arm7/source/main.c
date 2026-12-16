@@ -11,7 +11,8 @@
 #define W_RXFILTER2    (*(vu16*)0x048080E0)
 
 static volatile bool exit_loop = false;
-static volatile bool open_filter = false;
+// 0: DSWiFi decides, 1: accept everything, 2: only data frames sent from an access point (like ours).
+static volatile u32 filter_mode = 0;
 
 static void power_button_callback(void)
 {
@@ -21,7 +22,7 @@ static void power_button_callback(void)
 static void dsri_handler(u32 value, void *userdata)
 {
     (void)userdata;
-    open_filter = (value != 0);
+    filter_mode = value;
 }
 
 static void vblank_handler(void)
@@ -29,10 +30,15 @@ static void vblank_handler(void)
     inputGetAndSend();
 
     // DSWiFi only writes the filter when its mode changes. Repeat it so we win after any change.
-    if (open_filter)
+    if (filter_mode == 1)
     {
         W_RXFILTER  = 0x0FFF; // Everything except bit 12, which changes how the RX buffer is updated.
         W_RXFILTER2 = 0;      // Don't ignore any combination of the FromDS/ToDS bits.
+    }
+    else if (filter_mode == 2)
+    {
+        W_RXFILTER  = BIT(11) | 0x7E; // Data frames of other networks, data subtypes.
+        W_RXFILTER2 = BIT(0) | BIT(1) | BIT(3); // Only FromDS/ToSTA, which is what our frames are.
     }
 }
 

@@ -79,9 +79,10 @@ def strip_radiotap(packet):
 
 
 class Sender:
-    def __init__(self, sock, repeats=REPEATS, rate=2):
+    def __init__(self, sock, repeats=REPEATS, rate=2, gap=0.0):
         self.sock = sock
         self.repeats = repeats
+        self.gap = gap  # Seconds between the copies of one frame.
         self.radiotap = radiotap_header(rate)
         self.seq = 0
         self.sent = 0
@@ -89,7 +90,9 @@ class Sender:
     def send(self, input_packet):
         self.seq = (self.seq + 1) & 0xFFFF
         frame = self.radiotap + dsri_frame(self.seq, input_packet)
-        for _ in range(self.repeats):
+        for i in range(self.repeats):
+            if i and self.gap:
+                time.sleep(self.gap)
             self.sock.send(frame)
             self.sent += 1
 
@@ -110,7 +113,7 @@ def demo_steps():
     yield "nothing", luma_packet()
 
 
-def run_demo(sender, hold=0.5, loops=0):
+def run_demo(sender, hold=0.5, loops=0, interval=SEND_INTERVAL):
     n = 0
     while loops == 0 or n < loops:
         for name, pkt in demo_steps():
@@ -118,7 +121,7 @@ def run_demo(sender, hold=0.5, loops=0):
             end = time.monotonic() + hold
             while time.monotonic() < end:
                 sender.send(pkt)
-                time.sleep(SEND_INTERVAL)
+                time.sleep(interval)
         n += 1
 
 
@@ -173,10 +176,12 @@ def main(argv=None):
     p.add_argument("--iface", required=True, help="monitor mode interface, e.g. wlan0mon")
     p.add_argument("--repeats", type=int, default=REPEATS)
     p.add_argument("--rate", type=int, default=2, choices=[2, 4], help="2 = 1 Mbps, 4 = 2 Mbps")
+    p.add_argument("--gap", type=float, default=0.0, help="milliseconds between the copies of one frame")
     sub = p.add_subparsers(dest="mode", required=True)
     d = sub.add_parser("demo")
     d.add_argument("--hold", type=float, default=0.5)
     d.add_argument("--loops", type=int, default=0, help="0 = forever")
+    d.add_argument("--interval", type=float, default=SEND_INTERVAL * 1000, help="milliseconds between updates")
     b = sub.add_parser("bridge")
     b.add_argument("--host", default="0.0.0.0")
     b.add_argument("--port", type=int, default=4950)
@@ -189,9 +194,9 @@ def main(argv=None):
         if args.mode == "sniff":
             run_sniff(sock, args.count)
         else:
-            sender = Sender(sock, args.repeats, args.rate)
+            sender = Sender(sock, args.repeats, args.rate, args.gap / 1000)
             if args.mode == "demo":
-                run_demo(sender, args.hold, args.loops)
+                run_demo(sender, args.hold, args.loops, args.interval / 1000)
             else:
                 run_bridge(sender, args.host, args.port)
     except KeyboardInterrupt:

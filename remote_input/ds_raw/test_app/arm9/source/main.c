@@ -2,7 +2,7 @@
 // DS raw input test. Listens for input frames from a PC (see pc/ds_raw_input.py) with the DS WiFi hardware and
 // shows what arrives. Runs on DS, DS Lite, and DSi/3DS (always with the DS-compatible WiFi).
 //
-// Controls: L/R change the channel, SELECT clears the counters, START exits.
+// Controls: L/R change the channel, X switches the RX filter, SELECT clears the counters, START exits.
 
 #include <stdio.h>
 #include <string.h>
@@ -102,7 +102,11 @@ int main(int argc, char **argv)
     Wifi_EnableWifi();
     Wifi_SetPromiscuousMode(1);
     Wifi_SetChannel(channel);
-    fifoSendValue32(FIFO_DSRI, 1);
+    int filter = 2;
+    fifoSendValue32(FIFO_DSRI, filter);
+
+    u32 secStart = 0, secInputs = 0, secFrames = 0, secLost = 0;
+    u32 rateInputs = 0, rateFrames = 0, rateLost = 0;
 
     u8 mac[6] = {0};
     Wifi_GetData(WIFIGETDATA_MACADDRESS, 6, mac);
@@ -121,10 +125,26 @@ int main(int argc, char **argv)
             if (channel > 13) channel = 1;
             Wifi_SetChannel(channel);
         }
+        if (down & KEY_X)
+        {
+            filter = (filter == 2) ? 1 : 2;
+            fifoSendValue32(FIFO_DSRI, filter);
+        }
+        if (g_vblanks - secStart >= 60)
+        {
+            rateInputs = g_inputs - secInputs;
+            rateFrames = g_frames - secFrames;
+            rateLost = g_lost - secLost;
+            secInputs = g_inputs;
+            secFrames = g_frames;
+            secLost = g_lost;
+            secStart = g_vblanks;
+        }
         if (down & KEY_SELECT)
         {
             g_frames = g_beacons = g_data = g_inputs = g_lost = g_dups = 0;
             g_haveSeq = false;
+            secInputs = secFrames = secLost = 0;
         }
 
         const bool fresh = (g_vblanks - g_lastInputFrame) < 30; // Half a second.
@@ -135,7 +155,8 @@ int main(int argc, char **argv)
         consoleClear();
         printf("DS raw input test\n");
         printf("My MAC %02X:%02X:%02X:%02X:%02X:%02X\n", mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
-        printf("Channel %2d  (L/R to change)\n\n", channel);
+        printf("Channel %2d  (L/R to change)\n", channel);
+        printf("Filter  %s  (X)\n\n", filter == 2 ? "data only" : "everything");
         printf("All frames   %lu\n", (unsigned long)g_frames);
         printf("Beacons      %lu\n", (unsigned long)g_beacons);
         printf("Other data   %lu\n", (unsigned long)g_data);
@@ -145,7 +166,12 @@ int main(int argc, char **argv)
         printf("Repeats      %lu\n", (unsigned long)g_dups);
         printf("Lost         %lu\n", (unsigned long)g_lost);
         printf("Last seq     %u\n", (unsigned)g_lastSeq);
-        printf("Status       %s\n\n", fresh ? "RECEIVING" : (g_inputs ? "timed out" : "waiting"));
+        printf("Status       %s\n", fresh ? "RECEIVING" : (g_inputs ? "timed out" : "waiting"));
+        printf("Last second  %lu in, %lu lost\n", (unsigned long)rateInputs, (unsigned long)rateLost);
+        printf("             %lu frames total\n", (unsigned long)rateFrames);
+        if (g_inputs + g_lost)
+            printf("Received     %lu%%\n", (unsigned long)(g_inputs * 100 / (g_inputs + g_lost)));
+        printf("\n");
         printf("SELECT: reset  START: exit\n");
 
         consoleSelect(&g_bottom);
