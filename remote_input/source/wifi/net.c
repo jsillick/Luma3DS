@@ -295,6 +295,21 @@ static void sendDhcp(const u8 type)
 	sendIp(g_broadcastMac, addresses.src, g_broadcastIp, IP_PROTO_UDP, packet, udpSize);
 }
 
+void netBroadcastUdp(const u16 port, const void *const data, const u32 size)
+{
+	static u8 packet[sizeof(Ip) + sizeof(Udp) + 512] __attribute__((aligned(4))); // Not on the small stack.
+	if(netGetIp() == NULL || size > 512) return;
+
+	Udp *const udp = (Udp*)&packet[sizeof(Ip)];
+	memcpy(udp + 1, data, size);
+	const u32 udpSize = sizeof(Udp) + size;
+	putBe16(udp->srcPort, port);
+	putBe16(udp->dstPort, port);
+	putBe16(udp->size, udpSize);
+	putBe16(udp->checksum, 0); // Optional for IPv4.
+	sendIp(g_broadcastMac, g_net.ip, g_broadcastIp, IP_PROTO_UDP, packet, udpSize);
+}
+
 static void startDiscover(void)
 {
 	g_net.state = STATE_DISCOVER;

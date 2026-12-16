@@ -381,6 +381,7 @@ u32 wifiUpdate(const u32 ms)
 		res = g_sendError;
 #ifndef __ARM11__
 		if(res == 0 && netGetIp() != NULL) res = gameNetSend();
+		if(res == 0) gameNetDebugTick(ms);
 #endif
 		if(res == 0 && netIsLost()) res = WIFI_ERR_LOST;
 	}

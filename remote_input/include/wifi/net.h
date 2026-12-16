@@ -62,6 +62,9 @@ bool netIsLost(void);
 const u8* netGetIp(void);
 u32 netGetState(void); // Debugging.
 
+// Sends a UDP broadcast from our address (debugging). Does nothing without an address or if it's too big.
+void netBroadcastUdp(const u16 port, const void *const data, const u32 size);
+
 #ifdef __cplusplus
 } // extern "C"
 #endif

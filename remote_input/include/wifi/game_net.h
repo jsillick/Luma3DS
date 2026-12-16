@@ -56,6 +56,16 @@ const GameNetStats* gameNetGetStats(void);
 // ARM7 only, see game_wm.c. Called by the host once per frame and after each run(), see DsrShared.netCheck.
 void gameNetCheck(void);
 
+// Debugging: Once a second the core broadcasts what fill() puts into 128 words, to UDP port GAME_NET_DEBUG_PORT.
+#define GAME_NET_DEBUG_PORT  (4951u)
+#define GAME_NET_DEBUG_WORDS (128u)
+typedef void (*GameNetDebugFunc)(u32 *const out);
+void gameNetSetDebug(const GameNetDebugFunc fill);
+void gameNetDebugTick(const u32 ms); // Core side, after netTick().
+
+// ARM7 only, see game_wm.c. Fills 4 words.
+void gameWmDebug(u32 *const out);
+
 // True for packets that belong to us, not to the game: UDP for the remote input port.
 bool gameNetIsOurs(const u16 type, const u8 *const data, const u32 size);
 

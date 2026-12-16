@@ -584,6 +584,37 @@ bool hostHasNetworks(void)
 	return g_hostStatus.networks != 0;
 }
 
+// See gameNetSetDebug().
+static void debugFill(u32 *const out)
+{
+	out[2]  = *(vu32*)0x027FFE0C; // Game code.
+	out[3]  = dsrFrame | g_hostStatus.state<<24;
+	for(u32 i = 0; i < 8; i++) out[4 + i] = g_shared.net[i];
+	gameWmDebug(&out[12]);
+	out[16] = dsrKeys.count;
+	out[17] = dsrKeys.everPressed;
+	out[18] = dsrKeys.fixedAgain;
+	out[19] = dsrKeys.searches | dsrKeysPos<<8;
+	for(u32 i = 0; i < DSR_KEYS_MAX; i++) out[20 + i] = dsrKeys.addr[i];
+	out[32] = dsrKeysMiss.count;
+	const u32 misses = dsrKeysMiss.count < DSR_KEYS_MISSES ? dsrKeysMiss.count : DSR_KEYS_MISSES;
+	for(u32 i = 0; i < misses; i++) out[33 + i] = dsrKeysMiss.addr[i];
+	out[65] = (u32)g_game.arm9destination;
+	// The code around the newest 3 (or patched ones if there are none).
+	for(u32 j = 0; j < 3; j++)
+	{
+		u32 addr = 0;
+		if(misses > j) addr = dsrKeysMiss.addr[misses - 1 - j];
+		else if(dsrKeys.count > j) addr = dsrKeys.addr[(dsrKeys.count - 1 - j) % DSR_KEYS_MAX];
+		out[66 + j] = addr;
+		if(addr == 0) continue;
+		for(u32 i = 0; i < 16; i++) out[69 + j * 16 + i] = *(vu32*)(addr - 32 + i * 4);
+	}
+	out[117] = valueBits;
+	out[118] = g_shared.stackUsed;
+	out[119] = g_shared.keyLines;
+}
+
 void hostInit(DsrHostConfig *const config)
 {
 	g_config = *config;
@@ -597,4 +628,5 @@ void hostInit(DsrHostConfig *const config)
 	config->newVblank = newVblank;
 	config->newKeys   = newKeys;
 	config->menu->frame = menuFrame;
+	gameNetSetDebug(debugFill);
 }

@@ -243,6 +243,7 @@ static void fromHost(const u8 *f)
 		if(memcmp(p + 28 + 12, OURS, 4) == 0) { if(t != 3 || memcmp(p + 12, OURS, 4) != 0) FAIL("renewal"); renewals++; }
 		if(!dhcpSilent) dhcp(p + 28, t == 1 ? 2 : 5);
 	}
+	else if(type == 0x800 && p[9] == 17 && p[22] == 0x13 && p[23] == 0x57) { if(memcmp(p + 28, "DSRS", 4) != 0) FAIL("debug"); } // gameNetDebugTick()
 	else if(type == 0x800 && p[9] == 6) { gameFrames++; gameBytes += (d[14]<<8 | d[15]) - 8; } // TCP of the game.
 	else if(type == 0x806)
 	{

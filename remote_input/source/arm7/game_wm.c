@@ -919,6 +919,14 @@ static void updateStats(void)
 	g_shared.net[GN_STAT_DROPPED] = (stats->rxDropped & 0xFFFFu) | stats->txDropped<<16;
 }
 
+void gameWmDebug(u32 *const out)
+{
+	out[0] = (u32)g_ramTable;
+	out[1] = (u32)g_vramTable;
+	out[2] = g_findTries | g_scanRange<<8 | g_game<<16 | (u32)g_haveOrig<<24 | (u32)g_lastVramStat<<28;
+	out[3] = (u32)g_status;
+}
+
 void gameNetCheck(void)
 {
 #ifndef GN_TEST

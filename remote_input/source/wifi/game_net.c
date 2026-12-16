@@ -8,6 +8,7 @@
 #include <string.h>
 #include "types.h"
 #include "wifi/game_net.h"
+#include "wifi/net.h"
 #include "wifi/input_redirection.h"
 
 #define ETH_TYPE_IPV4     (0x0800u)
@@ -116,4 +117,26 @@ void gameNetPop(void)
 const GameNetStats* gameNetGetStats(void)
 {
 	return &g_stats;
+}
+
+static GameNetDebugFunc g_debugFill;
+static u32 g_debugMs, g_debugSeq;
+
+void gameNetSetDebug(const GameNetDebugFunc fill)
+{
+	g_debugFill = fill;
+}
+
+void gameNetDebugTick(const u32 ms)
+{
+	g_debugMs += ms;
+	if(g_debugMs < 1000) return;
+	g_debugMs = 0;
+
+	static u32 out[GAME_NET_DEBUG_WORDS]; // Not on the small stack.
+	memset(out, 0, sizeof(out));
+	out[0] = 0x53525344u; // "DSRS"
+	out[1] = g_debugSeq++;
+	if(g_debugFill != NULL) g_debugFill(out);
+	netBroadcastUdp(GAME_NET_DEBUG_PORT, out, sizeof(out));
 }
