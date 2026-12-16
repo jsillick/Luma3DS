@@ -138,13 +138,13 @@ static u32 handleEapol(const Ar6kEthPacket *const packet)
 	if(g_wpa.newPairwiseKey || g_wpa.newGroupKey)
 	{
 		TRY(AR6K_wmiSync());
-		if(g_wpa.newPairwiseKey) TRY(AR6K_wmiSetPairwiseKey(g_wpa.pairwiseKey));
+		if(g_wpa.newPairwiseKey) TRY(AR6K_wmiSetPairwiseKey(g_wpa.pairwiseKey, g_wpa.pairwiseKeySize));
 		if(g_wpa.newGroupKey)
 			TRY(AR6K_wmiSetGroupKey(g_wpa.groupKeyIndex, g_wpa.groupKey, g_wpa.groupKeySize, g_wpa.groupKeyRsc));
 		TRY(AR6K_wmiSync());
 	}
-	// The AP may repeat the last message later.
-	if(g_status.step < WIFI_STEP_CONNECTED)
+	// The AP may repeat the last message later. With WPA1 the group key comes after the 4-way handshake.
+	if(g_status.step < WIFI_STEP_CONNECTED && wpaReady(&g_wpa))
 	{
 		g_status.step = WIFI_STEP_CONNECTED;
 		curTry()->keyFrames += g_shared.frames;
@@ -208,9 +208,10 @@ static u32 connectFrom(const u16 channel)
 	g_status.snr     = ap.snr;
 
 	aesPrepare();
-	u8 nonce[32], ownIe[22];
+	u8 nonce[32], ownIe[WPA_OWN_IE_SIZE];
 	makeNonce(nonce);
-	wpaMakeRsn(wpaParseRsn(ap.rsnIe).groupCipher, ownIe);
+	const RsnInfo rsn = wpaParseRsn(ap.rsnIe);
+	wpaMakeRsn(&rsn, ownIe);
 	wpaInit(&g_wpa, network->pmk, AR6K_wmiGetMac(), ap.bssid, nonce, ownIe, ap.rsnIe);
 
 	g_status.step = WIFI_STEP_CONNECT;

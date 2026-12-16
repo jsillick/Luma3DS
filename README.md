@@ -54,7 +54,7 @@ InputRedirection normally stops when the console switches to DS or GBA mode. Her
 
 ### How to use it
 
-1. Connect to your network in the System Settings as usual. Only 2.4 GHz networks with WPA2 (AES) and a password work.
+1. Connect to your network in the System Settings as usual. Only 2.4 GHz networks with WPA2 or WPA (AES or TKIP) and a password work.
 2. Select "Start InputRedirection" in Rosalina's "Miscellaneous options" and enter the address that it shows in your app.
 3. Start a DS cartridge or a GBA game from the HOME Menu. It connects about 5 seconds after the start of the game.
 

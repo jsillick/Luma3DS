@@ -109,7 +109,7 @@ static u16 get16(const u8 *data)
     return (u16)(data[0] | data[1] << 8);
 }
 
-// Same as loadNetworks() in remote_input/source/arm7/host.c: 3 slots with the name and the finished WPA2 key.
+// Same as loadNetworks() in remote_input/source/arm7/host.c: 3 slots with the name and the finished WPA or WPA2 key.
 u32 readWifiNetworks(DsrNetwork networks[DSR_MAX_NETWORKS])
 {
     __attribute__((aligned(4))) u8 slot[SLOT_SIZE];
@@ -127,7 +127,7 @@ u32 readWifiNetworks(DsrNetwork networks[DSR_MAX_NETWORKS])
             if(!readFlash(settings - 0x400 - (DSR_MAX_NETWORKS - i) * SLOT_SIZE, (u32 *)slot, SLOT_SIZE)) break;
 
             u32 ssidSize = get16(slot + 0xE8);
-            if(slot[0xE7] == 0xFF || ssidSize == 0 || ssidSize > 32 || (slot[0x181] != 5 && slot[0x181] != 7) ||
+            if(slot[0xE7] == 0xFF || ssidSize == 0 || ssidSize > 32 || slot[0x181] < 4 || slot[0x181] > 7 ||
                crc16(slot, 0xFE) != get16(slot + 0xFE) || crc16(slot + 0x100, 0xFE) != get16(slot + 0x1FE)) continue;
 
             memcpy(networks[num].ssid, slot + 0x40, 32);
