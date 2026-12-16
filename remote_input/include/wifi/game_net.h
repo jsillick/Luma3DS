@@ -58,7 +58,7 @@ void gameNetCheck(void);
 
 // Debugging: Once a second the core broadcasts what fill() puts into 128 words, to UDP port GAME_NET_DEBUG_PORT.
 #define GAME_NET_DEBUG_PORT  (4951u)
-#define GAME_NET_DEBUG_WORDS (128u)
+#define GAME_NET_DEBUG_WORDS (256u)
 typedef void (*GameNetDebugFunc)(u32 *const out);
 void gameNetSetDebug(const GameNetDebugFunc fill);        // By our host (DSi mode).
 void gameNetSetDebugDefault(const GameNetDebugFunc fill); // Without it, for example with nds-bootstrap's host.

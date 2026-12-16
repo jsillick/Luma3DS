@@ -13,7 +13,8 @@ while True:
     data, addr = s.recvfrom(2048)
     if len(data) < 512 or data[:4] != b"DSRS":
         continue
-    w = struct.unpack("<128I", data[:512])
+    n = min(len(data), 1024) // 4
+    w = struct.unpack("<%dI" % n, data[:n * 4]) + (0,) * (256 - n)
     code = struct.pack("<I", w[2]).decode("ascii", "replace")
     flags = [n for i, n in enumerate(FLAGS) if w[4] >> i & 1]
     lines = [
@@ -28,6 +29,24 @@ while True:
         a = w[66 + j]
         if a:
             lines.append(f"  around {a:#x} (from {a - 32:#x}): " + " ".join(f"{x:08x}" for x in w[69 + j * 16:85 + j * 16]))
+    if n >= 209:
+        ip = lambda x: ".".join(str(x >> s & 0xFF) for s in (24, 16, 8, 0))
+        lines.append(f"  game frames (total {w[208]}):")
+        for i in range(16):
+            f = w[128 + i * 5:133 + i * 5]
+            if f[0] == 0:
+                continue
+            d = "tx" if f[0] >> 31 else "rx"
+            typ = f[0] >> 12 & 0xFFFF
+            size = f[0] & 0xFFF
+            if typ == 0x800:
+                proto = f[1] & 0xFF
+                ports = f"{f[4] >> 16}->{f[4] & 0xFFFF}" if f[4] else ""
+                lines.append(f"    {d} ip proto {proto} {ip(f[2])} -> {ip(f[3])} {ports} flags {f[1] >> 8 & 0xFF:#x} size {size}")
+            elif typ == 0x806:
+                lines.append(f"    {d} arp op {f[1] & 0xFF} {ip(f[2])} asks/tells {ip(f[3])} size {size}")
+            else:
+                lines.append(f"    {d} type {typ:#06x} size {size}")
     text = "\n".join(lines)
     key = text.split("\n", 1)[1]
     if key != last or w[1] % 10 == 0:

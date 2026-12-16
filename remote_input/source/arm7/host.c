@@ -13,6 +13,8 @@
 #include "launcher.h"
 #include "wifi/game_net.h"
 
+#define REG_IPC_SYNC_CNT (*(vu16*)0x04000180)
+
 #define REG_VCOUNT      (*(vu16*)0x04000006)
 #define REG_TIMER(n)    (*(vu16*)(0x04000100 + (n) * 4))
 #define REG_SPICNT      (*(vu16*)0x040001C0)
@@ -493,6 +495,12 @@ static void newVblank(void)
 
 	dsrFrame++;
 	dsrKeysVBlank();
+	if(dsrKeysChanged)
+	{
+		// The card engine of nds-bootstrap flushes the caches of the ARM9 for this.
+		dsrKeysChanged = false;
+		REG_IPC_SYNC_CNT = (REG_IPC_SYNC_CNT & 0xF0FFu) | 0xAu<<8 | BIT(13);
+	}
 	dsrWlVBlank();
 	switch(g_hostStatus.state)
 	{

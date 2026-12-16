@@ -302,8 +302,8 @@ static void sendDhcp(const u8 type)
 
 void netBroadcastUdp(const u16 port, const void *const data, const u32 size)
 {
-	static u8 packet[sizeof(Ip) + sizeof(Udp) + 512] __attribute__((aligned(4))); // Not on the small stack.
-	if(netGetIp() == NULL || size > 512) return;
+	static u8 packet[sizeof(Ip) + sizeof(Udp) + 1024] __attribute__((aligned(4))); // Not on the small stack.
+	if(netGetIp() == NULL || size > 1024) return;
 
 	Udp *const udp = (Udp*)&packet[sizeof(Ip)];
 	memcpy(udp + 1, data, size);
