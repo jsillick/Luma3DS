@@ -133,6 +133,12 @@ int main(void)
 	setSlot(2, "Third", 3, 7);
 	assert(get() == 3 && isNetwork(0, longName, 1) && isNetwork(1, "Home", 2) && isNetwork(2, "Third", 3));
 
+	// WPA1 with TKIP (4) and AES (6) too.
+	setSlot(0, "Old", 1, 4);
+	setSlot(2, "Old AES", 3, 6);
+	assert(get() == 3 && isNetwork(0, "Old", 1) && isNetwork(2, "Old AES", 3));
+	setSlot(2, "Third", 3, 7);
+
 	setSlot(0, "WEP", 1, 1);
 	setSlot(1, "Damaged", 2, 7)[0x110] ^= 1;
 	assert(get() == 1 && isNetwork(0, "Third", 3));

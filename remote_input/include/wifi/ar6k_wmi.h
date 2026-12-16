@@ -43,7 +43,8 @@ typedef struct
 	u8 snr;          // In dB above noise.
 	u8 security;     // See Ar6kSecurity.
 	char ssid[33];   // Empty if hidden.
-	u8 rsnIe[WPA_MAX_IE_SIZE]; // WPA2 settings including ID and size. ID is 0 if there are none.
+	u8 rsnIe[WPA_MAX_IE_SIZE]; // RSN element (WPA2) or if there is none the WPA1 element, including ID and size.
+	                           // ID is 0 if there are none.
 } Ar6kAp;
 
 
@@ -62,7 +63,7 @@ u32 AR6K_wmiScanChannel(const u16 channel, Ar6kAp *const aps, u32 *const numAps)
 typedef enum
 {
 	AR6K_PACKET_OTHER        = 0u, // Nothing important.
-	AR6K_PACKET_CONNECTED    = 1u, // data = RSN element we sent to the AP or NULL.
+	AR6K_PACKET_CONNECTED    = 1u, // data = RSN or WPA1 element we sent to the AP or NULL.
 	AR6K_PACKET_DISCONNECTED = 2u, // type = reason of the chip<<8 | protocol reason.
 	AR6K_PACKET_ERROR        = 3u, // The firmware didn't like a command. type = command.
 	AR6K_PACKET_DATA         = 4u  // type = ethernet type. data = contents without ethernet header.
@@ -92,7 +93,8 @@ u32 AR6K_wmiSend(const u8 dst[6], const u16 type, const void *const data, const 
 // Makes sure all data before this is sent before the next commands take effect.
 u32 AR6K_wmiSync(void);
 
-u32 AR6K_wmiSetPairwiseKey(const u8 key[16]);
+// 16 bytes for AES, 32 for TKIP.
+u32 AR6K_wmiSetPairwiseKey(const u8 *const key, const u8 keySize);
 u32 AR6K_wmiSetGroupKey(const u8 index, const u8 *const key, const u8 keySize, const u8 rsc[8]);
 
 // ID of the last received event for debugging.

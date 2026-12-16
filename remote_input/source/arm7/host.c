@@ -151,7 +151,7 @@ static u16 crc16(const u8 *data, u32 size)
 	return crc;
 }
 
-// Network settings of the console. 3 slots with the name and the finished WPA2 key.
+// Network settings of the console. 3 slots with the name and the finished WPA or WPA2 key.
 static void loadNetworks(void)
 {
 	const u16 spiBak = REG_SPICNT;
@@ -167,7 +167,7 @@ static void loadNetworks(void)
 		readNvram(settings - 0x400 - (3 - i) * 0x200, slot, 0x200);
 
 		const u32 ssidSize = slot[0xE8] | slot[0xE9]<<8;
-		if(slot[0xE7] != 0xFF && ssidSize > 0 && ssidSize <= 32 && (slot[0x181] == 5 || slot[0x181] == 7)
+		if(slot[0xE7] != 0xFF && ssidSize > 0 && ssidSize <= 32 && slot[0x181] >= 4 && slot[0x181] <= 7
 		&& crc16(slot, 0xFE) == (slot[0xFE] | slot[0xFF]<<8) && crc16(slot + 0x100, 0xFE) == (slot[0x1FE] | slot[0x1FF]<<8))
 		{
 			DsrNetwork *const network = &g_shared.networks[i];

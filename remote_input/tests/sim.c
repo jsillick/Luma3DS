@@ -91,6 +91,20 @@ static void wrap(const u8 kek[16], const u8 *in, u32 size, u8 *out)
 // ---- Chip ----
 static const u8 MAC[6] = {0x34, 1, 2, 3, 4, 5}, AP[6] = {0xD8, 9, 8, 7, 6, 5};
 static const u8 RSN[22] = {48, 20, 1, 0, 0, 0x0F, 0xAC, 4, 1, 0, 0, 0x0F, 0xAC, 4, 1, 0, 0, 0x0F, 0xAC, 2, 0, 0};
+// The security of the router. WPA2 with AES by default. tkip: TKIP as pairwise and group cipher. mixed: Has WPA1 too.
+static bool wpa1, tkip, mixed;
+static u8 apIe[24], wpaIe[24]; static u32 apIeSize, gtkLen = 16, ptkLen = 48;
+static void setSecurity(const char *mode)
+{
+	wpa1 = strncmp(mode, "wpa1", 4) == 0; tkip = strcmp(mode, "wpa1") == 0 || strcmp(mode, "wpa2_tkip") == 0; mixed = strcmp(mode, "mixed") == 0;
+	const u8 c = tkip ? 2 : 4;
+	const u8 w[24] = {221, 22, 0, 0x50, 0xF2, 1, 1, 0, 0, 0x50, 0xF2, c, 1, 0, 0, 0x50, 0xF2, c, 1, 0, 0, 0x50, 0xF2, 2};
+	memcpy(wpaIe, w, 24);
+	if(wpa1) { memcpy(apIe, wpaIe, 24); apIeSize = 24; }
+	else { memcpy(apIe, RSN, 22); apIe[7] = apIe[13] = c; apIeSize = 22; }
+	gtkLen = tkip ? 32 : 16; ptkLen = tkip ? 64 : 48;
+}
+static u16 keyVersion(void) { return tkip ? 1 : 2; }
 static const u8 PMK[32] = {1, 2, 3, 4, 5, 6, 7, 8, 9};
 static const u8 ROUTER[4] = {192, 168, 1, 1}, OURS[4] = {192, 168, 1, 77};
 
@@ -100,8 +114,9 @@ static u32 appHost = 0x521000, appVersion, hostInterest[64], socCause;
 static u8 bmiIn[600], chipRam[0x20000]; static u32 bmiSize; static u8 bmiOut[64]; static u32 bmiOutPos, bmiOutSize, scratch;
 static u8 tx[4096];
 static struct { u8 data[2048]; u32 size; } queue[512]; static u32 qHead, qTail;
-static int keysSet; static u8 ptk[48], apNonce[32];
-static u8 gtk[17] = "GROUPKEYGROUPKEY", gtkIndex = 1; static int groupReplies, renewals; static bool dhcpSilent;
+static int keysSet; static u8 ptk[64], apNonce[32];
+static u8 gtk[33] = "GROUPKEYGROUPKEYgroupkeygroupkey", gtkIndex = 1; static u8 groupCounterBase;
+static void resetGtk(void) { memcpy(gtk, "GROUPKEYGROUPKEYgroupkeygroupkey", 32); gtkIndex = 1; } static int groupReplies, renewals; static bool dhcpSilent;
 static u32 credits;
 // The firmware that the 3DS side left in the chip's RAM. Turning function 1 off and on with time in between damages it.
 static bool ramFw = true, func1Off; static u32 uploads, ramBootFails;
@@ -136,12 +151,36 @@ static void ethFrom(const u8 src[6], const u8 dst[6], u16 type, const void *d, u
 	u8 b[1900] = {20, 0}; memcpy(b + 2, dst, 6); memcpy(b + 8, src, 6); b[14] = (s + 8)>>8; b[15] = s + 8;
 	b[16] = b[17] = 0xAA; b[18] = 3; b[22] = type>>8; b[23] = type; memcpy(b + 24, d, s); frame(2, b, s + 24);
 }
-static void eapol(u16 info, u8 counter, const u8 *nonce, const u8 *kd, u32 kdSize)
+static void eapolIv(u16 info, u8 counter, const u8 *nonce, const u8 *iv, const u8 *kd, u32 kdSize)
 {
-	u8 p[512] = {2, 3, (95 + kdSize)>>8, 95 + kdSize, 2, info>>8, info, 0, 16}; p[16] = counter;
-	memcpy(p + 17, nonce, 32); p[97] = kdSize>>8; p[98] = kdSize; memcpy(p + 99, kd, kdSize);
-	if(info & 0x100) { u8 m[20]; hmacSha1(ptk, 16, p, 99 + kdSize, m); memcpy(p + 81, m, 16); }
+	u8 p[512] = {2, 3, (95 + kdSize)>>8, 95 + kdSize, wpa1 ? 254 : 2, info>>8, info, 0, 16}; p[16] = counter;
+	memcpy(p + 17, nonce, 32); if(iv != NULL) memcpy(p + 49, iv, 16); p[97] = kdSize>>8; p[98] = kdSize; if(kd != NULL) memcpy(p + 99, kd, kdSize);
+	if(info & 0x100) { u8 m[20]; if((info & 7) == 1) hmacMd5(ptk, 16, p, 99 + kdSize, m); else hmacSha1(ptk, 16, p, 99 + kdSize, m); memcpy(p + 81, m, 16); }
 	ethFrom(AP, MAC, 0x888E, p, 99 + kdSize);
+}
+static void eapol(u16 info, u8 counter, const u8 *nonce, const u8 *kd, u32 kdSize) { eapolIv(info, counter, nonce, NULL, kd, kdSize); }
+// Key data of the AP: AES key wrap, or RC4 with the IV and the KEK for TKIP. Returns the encrypted size.
+static u32 encryptKeyData(const u8 *kd, u32 size, u8 *out, u8 iv[16])
+{
+	if(!tkip) { wrap(ptk + 16, kd, size, out); return size + 8; }
+	static u8 n; for(int i = 0; i < 16; i++) iv[i] = ++n * 13;
+	u8 k[32]; memcpy(k, iv, 16); memcpy(k + 16, ptk + 16, 16); memcpy(out, kd, size); rc4Skip(k, 32, 256, out, size); return size;
+}
+static bool replyMicOk(const u8 *p)
+{
+	u8 m[512], mic[20]; const u32 size = (p[2]<<8 | p[3]) + 4; memcpy(m, p, size); memset(m + 81, 0, 16);
+	if(tkip) hmacMd5(ptk, 16, m, size, mic); else hmacSha1(ptk, 16, m, size, mic);
+	return p[4] == (wpa1 ? 254 : 2) && memcmp(mic, p + 81, 16) == 0;
+}
+// Group message 1 with the current key.
+static void sendGroupKey(u8 counter)
+{
+	u8 kd[48] = {0xDD, 6 + gtkLen, 0, 0x0F, 0xAC, 1, gtkIndex, 0}, w[56], iv[16] = {0}; u32 size;
+	memcpy(kd + 8, gtk, gtkLen); size = 8 + gtkLen;
+	if(wpa1) { memcpy(kd, gtk, gtkLen); size = gtkLen; } // Only the key.
+	size = encryptKeyData(kd, size, w, iv);
+	static const u8 nonce[32];
+	eapolIv((wpa1 ? 0x0380 | gtkIndex<<4 : 0x1380) | keyVersion(), counter, nonce, iv, w, size);
 }
 static u16 ipSum(const u8 *d, u32 s, u32 sum) { for(u32 i = 0; i < s; i++) sum += i & 1 ? d[i] : d[i]<<8; while(sum>>16) sum = (sum & 0xFFFF) + (sum>>16); return ~sum; }
 static void udp(const u8 src[4], const u8 dst[4], const u8 dstMac[6], u16 sp, u16 dp, const void *d, u32 s, bool badSum)
@@ -189,7 +228,9 @@ static void fromHost(const u8 *f)
 				if(channel == 2437)
 				{
 					u8 b[100] = {0x85, 9, 0, 40}; memcpy(b + 6, AP, 6); b[26] = 0x10;
-					u32 p = 28; b[p++] = 0; b[p++] = 4; memcpy(b + p, "Home", 4); p += 4; memcpy(b + p, RSN, 22); p += 22; event(0x1004, b, p);
+					u32 p = 28; b[p++] = 0; b[p++] = 4; memcpy(b + p, "Home", 4); p += 4; memcpy(b + p, apIe, apIeSize); p += apIeSize;
+					if(mixed) { memcpy(b + p, wpaIe, 24); p += 24; } // After RSN like the real ones.
+					event(0x1004, b, p);
 					b[3] = 60; b[6] = 1; b[30] = 'X'; event(0x1004, b, p); // Stronger but unknown.
 				}
 				const u32 z = 0; event(0x100A, &z, 4); break;
@@ -197,10 +238,24 @@ static void fromHost(const u8 *f)
 			case 0x01:
 			{
 				if(s != 54 || memcmp(d + 10, "Home", 4) != 0 || memcmp(d + 44, AP, 6) != 0) FAIL("connect %u", s);
-				u8 b[100] = {0x85, 9}; memcpy(b + 2, AP, 6); b[17] = 4 + 22; memcpy(b + 19 + 4, RSN, 22); event(0x1002, b, 45);
-				for(int i = 0; i < 32; i++) apNonce[i] = i * 3; eapol(0x008A, 1, apNonce, NULL, 0); break;
+				// Authentication, pairwise and group cipher.
+				if(d[4] != (wpa1 ? 3 : 5) || d[5] != (tkip ? 3 : 4) || d[7] != (tkip ? 3 : 4)) FAIL("connect security %u %u %u", d[4], d[5], d[7]);
+				// What the chip sent in the association request.
+				u8 b[100] = {0x85, 9}; memcpy(b + 2, AP, 6); b[17] = 4 + apIeSize; memcpy(b + 19 + 4, apIe, apIeSize); event(0x1002, b, 23 + apIeSize);
+				for(int i = 0; i < 32; i++) apNonce[i] = i * 3; eapol(0x0088 | keyVersion(), 1, apNonce, NULL, 0); break;
 			}
-			case 0x16: if(s != 53) FAIL("key size %u", s); keysSet++; if(memcmp(d + 14, d[4] == 0 ? ptk + 32 : gtk, 16) != 0) FAIL("wrong key %d", d[4]); if(d[4] != 0 && d[2] != gtkIndex) FAIL("key index %d", d[2]); if(groupReplies != 0 && d[4] == 0) FAIL("pairwise key set again"); break;
+			case 0x16:
+			{
+				if(s != 53) FAIL("key size %u", s);
+				keysSet++;
+				// TKIP: Key and 2 signature keys. The chip wants the ones of the group key swapped.
+				u8 want[32]; const u32 size = d[4] == 0 ? ptkLen - 32 : gtkLen; memcpy(want, d[4] == 0 ? ptk + 32 : gtk, size);
+				if(d[4] != 0 && size == 32) { memcpy(want + 16, gtk + 24, 8); memcpy(want + 24, gtk + 16, 8); }
+				if(d[5] != size || d[3] != (size == 32 ? 3 : 4) || memcmp(d + 14, want, size) != 0) FAIL("wrong key %d", d[4]);
+				if(d[4] != 0 && d[2] != gtkIndex) FAIL("key index %d", d[2]);
+				if(groupReplies != 0 && d[4] == 0) FAIL("pairwise key set again");
+				break;
+			}
 			case 0x03: disconnects++; { const u8 r[9] = {3, 0, 0xD8, 9, 8, 7, 6, 5, 3}; event(0x1003, r, 9); } break;
 			case 0x04: case 0x05: case 0x08: case 0x0D: case 0x12: case 0x2E: case 0x3D: case 0x41: case 0x47: break;
 			default: FAIL("command %X", id);
@@ -211,22 +266,33 @@ static void fromHost(const u8 *f)
 	const u16 type = d[22]<<8 | d[23]; const u8 *const p = d + 24;
 	if(type == 0x888E)
 	{
-		const u16 info = p[5]<<8 | p[6];
-		if(info == 0x010A)
+		const u16 info = p[5]<<8 | p[6], v = keyVersion(); const u32 dataSize = p[97]<<8 | p[98];
+		if(info == (0x0108 | v) && dataSize != 0)
 		{
+			// Message 2 with our element.
 			u8 x[76]; const bool m = memcmp(AP, MAC, 6) < 0; memcpy(x, m ? AP : MAC, 6); memcpy(x + 6, m ? MAC : AP, 6);
 			const bool n = memcmp(apNonce, p + 17, 32) < 0; memcpy(x + 12, n ? apNonce : p + 17, 32); memcpy(x + 44, n ? p + 17 : apNonce, 32);
-			wpaPrf(PMK, 32, "Pairwise key expansion", x, 76, ptk, 48);
-			u8 kd[48] = {0}; memcpy(kd, RSN, 22); const u8 kde[8] = {0xDD, 22, 0, 0x0F, 0xAC, 1, gtkIndex, 0}; memcpy(kd + 22, kde, 8); memcpy(kd + 30, gtk, 16); kd[46] = 0xDD;
-			u8 w[56]; wrap(ptk + 16, kd, 48, w); eapol(0x13CA, 2, apNonce, w, 56);
+			wpaPrf(PMK, 32, "Pairwise key expansion", x, 76, ptk, ptkLen);
+			if(!replyMicOk(p)) return; // Wrong password. The real one ignores it too.
+			if(dataSize != apIeSize || memcmp(p + 99, apIe, apIeSize) != 0) FAIL("element in message 2");
+			if(wpa1) { eapol(0x01C8 | v, 2, apNonce, apIe, apIeSize); return; } // Not encrypted, the group key comes later.
+			u8 kd[72] = {0}, w[80], iv[16] = {0}; memcpy(kd, apIe, 22);
+			const u8 kde[8] = {0xDD, 6 + gtkLen, 0, 0x0F, 0xAC, 1, gtkIndex, 0}; memcpy(kd + 22, kde, 8); memcpy(kd + 30, gtk, gtkLen);
+			u32 size = 30 + gtkLen; if(!tkip) kd[size++] = 0xDD, size = (size + 7) & ~7u; // Padding for AES.
+			size = encryptKeyData(kd, size, w, iv); eapolIv(0x13C8 | v, 2, apNonce, iv, w, size);
 		}
-		else if(info == 0x0302)
+		else if(info == ((wpa1 ? 0x0108 : 0x0308) | v))
 		{
-			u8 m[512], mic[20]; const u32 size = (p[2]<<8 | p[3]) + 4; memcpy(m, p, size); memset(m + 81, 0, 16);
-			hmacSha1(ptk, 16, m, size, mic); if(memcmp(mic, p + 81, 16) != 0) FAIL("group reply signature");
-			groupReplies++;
+			// Message 4.
+			if(!replyMicOk(p)) FAIL("message 4 signature");
+			if(wpa1) sendGroupKey(3);
 		}
-		else if(info != 0x030A) FAIL("eapol %X", info);
+		else if(info == (0x0300 | v | (wpa1 ? gtkIndex<<4 : 0)))
+		{
+			if(!replyMicOk(p)) FAIL("group reply signature");
+			if(p[16] > 3 || !wpa1) groupReplies++; // Not the first one of WPA1.
+		}
+		else FAIL("eapol %X", info);
 	}
 	else if(type == 0x800 && p[20 + 2] == 0 && p[20 + 3] == 67)
 	{
@@ -366,9 +432,8 @@ u32 TMIO_sendCommandTwice(TmioPort *const port, const u16 cmd, const u32 arg1, c
 // The router changes the group key. Group message 1.
 static void newGroupKey(u8 counter, u8 index, char fill)
 {
-	gtkIndex = index; memset(gtk, fill, 16);
-	u8 kd[24] = {0xDD, 22, 0, 0x0F, 0xAC, 1, index, 0}, w[32]; memcpy(kd + 8, gtk, 16);
-	static const u8 nonce[32]; wrap(ptk + 16, kd, 24, w); eapol(0x1382, counter, nonce, w, 32);
+	gtkIndex = index; memset(gtk, fill, 32);
+	sendGroupKey(counter + wpa1); // The first counter after the connection was for the first group key.
 }
 static void input(u32 keys, u32 touch, u32 cpad, bool bad)
 {
@@ -392,6 +457,14 @@ int main(int argc, char **argv)
 {
 	aesInit();
 	const char *const mode = argc > 1 ? argv[1] : "";
+	setSecurity(mode);
+	// Known answers. RFC 2104 and the RC4 test vector.
+	u8 h[20]; hmacMd5("\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B", 16, "Hi There", 8, h);
+	CHECK(memcmp(h, "\x92\x94\x72\x7A\x36\x38\xBB\x1C\x13\xF4\x8E\xF8\x15\x8B\xFC\x9D", 16) == 0);
+	hmacMd5("Jefe", 4, "what do ya want for nothing?", 28, h);
+	CHECK(memcmp(h, "\x75\x0C\x78\x3E\x6A\xB0\xB5\x03\xEA\xA8\x6E\x31\x0A\x5D\xB7\x38", 16) == 0);
+	u8 rc4[9]; memcpy(rc4, "Plaintext", 9); rc4Skip((const u8*)"Key", 3, 0, rc4, 9);
+	CHECK(memcmp(rc4, "\xBB\xF3\x16\xE8\xD9\x40\xAF\x0A\xD3", 9) == 0);
 #ifdef __ARM11__
 	g_ioBase = 0x10100000;
 	if(mmap((void*)(uintptr_t)g_ioBase, 0x50000, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0) == MAP_FAILED) FAIL("mmap");
@@ -470,7 +543,8 @@ int main(int argc, char **argv)
 	coYield(); CHECK(wifiUpdate(17) == WIFI_ERR_DISCONNECTED); CHECK(inputRedirectionGetPressed() == 0); CHECK(wifiGetIp() == NULL);
 	u32 oldBoots = boots, oldFrames = g_shared.frames; connectOk();
 #ifndef __ARM11__
-	CHECK(boots == oldBoots && g_shared.frames - oldFrames < 150); // Without starting the chip again. The simulated one is slow.
+	// Without starting the chip again. The simulated one is slow. WPA1 has 2 more messages for the group key.
+	CHECK(boots == oldBoots && g_shared.frames - oldFrames < (wpa1 ? 175u : 150u));
 #endif
 	// The network is gone for a while.
 	event(0x1003, dis, 9); coYield(); CHECK(wifiUpdate(17) == WIFI_ERR_DISCONNECTED);
@@ -496,11 +570,11 @@ int main(int argc, char **argv)
 	arpAnswers = false; step(60 * 7); CHECK(questions >= 2); arpAnswers = true; step(60 * 5); // Some lost packets.
 	arpAnswers = false; u32 lost = 0, lostRes = 0; while(lostRes == 0 && lost < 2000) { coYield(); lostRes = wifiUpdate(17); lost++; }
 	printf("lost: res %u after %u frames\n", lostRes, lost); CHECK(lostRes == WIFI_ERR_LOST && lost > 60 * 4 && lost < 60 * 12); CHECK(wifiGetIp() == NULL);
-	arpAnswers = true; groupReplies = 0; memcpy(gtk, "GROUPKEYGROUPKEY", 16); gtkIndex = 1; oldBoots = boots; connectOk(); step(60 * 20);
+	arpAnswers = true; groupReplies = 0; resetGtk(); oldBoots = boots; connectOk(); step(60 * 20);
 #ifndef __ARM11__
 	CHECK(boots == oldBoots);
 #endif
-	groupReplies = 0; memcpy(gtk, "GROUPKEYGROUPKEY", 16); gtkIndex = 1; wifiStop(); CHECK(wifiGetIp() == NULL);
+	groupReplies = 0; resetGtk(); wifiStop(); CHECK(wifiGetIp() == NULL);
 	// With firmware upload.
 	// The server may still give us another address than the wanted one.
 	g_netWantedIp.ip[0] = 192; g_netWantedIp.ip[1] = 168; g_netWantedIp.ip[2] = 1; g_netWantedIp.ip[3] = 206;
