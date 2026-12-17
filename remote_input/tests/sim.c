@@ -404,18 +404,26 @@ int main(int argc, char **argv)
 #endif
 	memcpy(g_shared.networks[1].ssid, "Home", 4); g_shared.networks[1].ssidSize = 4; memcpy(g_shared.networks[1].pmk, PMK, 32);
 #ifndef __ARM11__
-	// With a firmware file: The first start uses the firmware in the chip and only uploads ours if it doesn't start. The
-	// same in DSi mode and in DS mode (_ds), where the antenna is still switched to the radio of the DS.
+	// Only the firmware in the chip gets started, also for later starts. The same in DSi mode and in DS mode (_ds), where
+	// the antenna is still switched to the radio of the DS. If it is damaged, nothing gets uploaded and the start fails.
 	if(strncmp(mode, "reuse", 5) == 0 || strncmp(mode, "damaged", 7) == 0)
 	{
 		const bool damaged = mode[0] == 'd', ds = strstr(mode, "_ds") != NULL;
 		*(vu16*)0x4004C04 = (ds ? 0x101 : 0x001);
-		ramFw = !damaged; setFirmware(); connectOk();
+		ramFw = !damaged;
+		if(damaged)
+		{
+			const u32 r = wifiStart();
+			printf("damaged: res %u step %u boot %u\n", r, wifiGetStatus()->step, wifiGetStatus()->bootStep);
+			CHECK(r == AR6K_ERR_NO_FW && wifiGetStatus()->step == WIFI_STEP_FIRMWARE && uploads == 0 && ramBootFails == 1);
+			CHECK(*(vu16*)0x4004C04 == 1);
+			printf("OK\n"); return 0;
+		}
+		connectOk();
 		CHECK(*(vu16*)0x4004C04 == 1); // The chip belongs to us now.
-		printf("first start: uploads %u, failed restarts %u\n", uploads, ramBootFails);
-		CHECK(uploads == damaged && ramBootFails == damaged && boots == 1);
+		CHECK(uploads == 0 && ramBootFails == 0 && boots == 1);
 		input(0xFFE, 0x2000000, 0x800800, false); step(1); CHECK(inputRedirectionGetPressed() == 1);
-		wifiStop(); connectOk(); CHECK(uploads == (u32)damaged + 1 && ramBootFails == damaged); // Later starts always upload.
+		wifiStop(); connectOk(); CHECK(uploads == 0 && ramBootFails == 0 && boots == 2); // Later starts restart it, too.
 		printf("OK\n"); return 0;
 	}
 #endif
@@ -501,10 +509,13 @@ int main(int argc, char **argv)
 	CHECK(boots == oldBoots);
 #endif
 	groupReplies = 0; memcpy(gtk, "GROUPKEYGROUPKEY", 16); gtkIndex = 1; wifiStop(); CHECK(wifiGetIp() == NULL);
-	// With firmware upload.
+	// Start again (ARM11: with firmware upload).
 	// The server may still give us another address than the wanted one.
 	g_netWantedIp.ip[0] = 192; g_netWantedIp.ip[1] = 168; g_netWantedIp.ip[2] = 1; g_netWantedIp.ip[3] = 206;
-	setFirmware(); connectOk(); wifiStop(); CHECK(discovers[0] > 0 && discovers[1] > 0);
+#ifdef __ARM11__
+	setFirmware();
+#endif
+	connectOk(); wifiStop(); CHECK(discovers[0] > 0 && discovers[1] > 0);
 	g_shared.networks[1].pmk[0] ^= 1; u32 r = wifiStart(); printf("wrong key: res %X step %u\n", r, wifiGetStatus()->step); CHECK(r != 0);
 	g_shared.networks[1].ssid[0] = 'h'; r = wifiStart(); printf("unknown network: res %X step %u\n", r, wifiGetStatus()->step); CHECK(r == WIFI_ERR_NOT_FOUND);
 #ifdef __ARM11__

@@ -742,7 +742,8 @@ static void findReportBuffer(const u32 *const get)
 }
 
 // The original Disable gets a buffer for its answer and sends it, which are the first 2 calls in it. Only when the code
-// is in VRAM.
+// is in VRAM, so only once the game sends a request through the table (ready()). While the game is still copying its
+// code to VRAM, the old contents there can look like calls to other places, and calling those freezes the game.
 static void findFunctions(void)
 {
 	if(g_getBuffer != NULL || !g_haveOrig || (REG_VRAMSTAT & 3) == 0) return;
@@ -757,6 +758,7 @@ static void findFunctions(void)
 		if(target != 0) found[numFound++] = target;
 	}
 	if(numFound < 2 || (found[0] & 3) != 0 || (found[1] & 1) != 0) return;
+	for(u32 i = 0; i < 2; i++) if(!isExt(found[i]) && !isMainRam(found[i])) return;
 
 	g_returnResult = (ReturnResultFunc)GN_PTR(found[1]);
 	g_getBuffer    = (GetBufferFunc)GN_PTR(found[0]);
@@ -849,7 +851,6 @@ static void checkVram(void)
 		if(g_vramTable == NULL && g_vramPos >= end) g_vramChecked = true;
 	}
 	if(g_vramTable != NULL) patchTable(g_vramTable);
-	findFunctions();
 }
 #endif
 
