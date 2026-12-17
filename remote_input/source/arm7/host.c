@@ -619,6 +619,7 @@ static void debugFill(u32 *const out)
 		for(u32 i = 0; i < 16; i++) out[69 + j * 16 + i] = *(vu32*)(addr - 32 + i * 4);
 	}
 	out[117] = valueBits;
+	out[210] = *(vu16*)((valueBits & isSdk5) ? 0x02FFFFFA : 0x027FFFFA); // Main memory the game has found, 1: 4 MB.
 	out[118] = g_shared.stackUsed;
 	out[119] = g_shared.keyLines;
 }

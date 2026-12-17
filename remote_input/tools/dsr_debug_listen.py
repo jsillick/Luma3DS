@@ -18,7 +18,7 @@ while True:
     code = struct.pack("<I", w[2]).decode("ascii", "replace")
     flags = [n for i, n in enumerate(FLAGS) if w[4] >> i & 1]
     lines = [
-        f"{time.strftime('%H:%M:%S')} from {addr[0]} #{w[1]} game {code} frame {w[3] & 0xFFFFFF} state {w[3] >> 24} valueBits {w[117]:#x} stack {w[118]}",
+        f"{time.strftime('%H:%M:%S')} from {addr[0]} #{w[1]} game {code} frame {w[3] & 0xFFFFFF} state {w[3] >> 24} valueBits {w[117]:#x} stack {w[118]} memcheck {w[210]}",
         f"  wfc flags {flags} scans {w[5]} connects {w[6]} rx {w[7]} tx {w[8]} dropped {w[9]:#x} requests {w[10]} last api {w[11] & 0xFF} err {w[11] >> 8 & 0xFF}",
         f"  wm ramTable {w[12]:#x} vramTable {w[13]:#x} tries {w[14] & 0xFF} range {w[14] >> 8 & 0xFF} game {w[14] >> 16 & 0xFF} haveOrig {w[14] >> 24 & 0xF} vramStat {w[14] >> 28} status {w[15]:#x}",
         f"  keys count {w[16]} pressed {w[17]:#x} fixedAgain {w[18]} searches {w[19] & 0xFF} pos {w[19] >> 8:#x} arm9 {w[65]:#x}",
