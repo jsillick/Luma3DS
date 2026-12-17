@@ -60,7 +60,7 @@ InputRedirection normally stops when the console switches to DS or GBA mode. Her
 
 To play without it, select "Stop InputRedirection" before you start the game. The setting is kept when you come back from a game, but not when you restart the console.
 
-You don't need any other files. The Wi-Fi chip needs Nintendo's firmware, which is **not included here**. In DS games the program restarts the firmware that the 3DS has left in the chip, so it needs no copy of it. For GBA games Luma3DS reads it from the system software of your console each time. It also reads the saved networks of the console. It changes neither of them.
+You don't need any other files. The Wi-Fi chip needs Nintendo's firmware, which is **not included here**. Luma3DS reads it from the system software of your console each time. DS games restart the firmware that the 3DS has left in the chip and keep no copy of it in their memory. It also reads the saved networks of the console. It changes neither of them.
 
 Games normally get the same address as the console, so you don't have to change anything in your app. If the remote doesn't work in a game, the router may have given it another address. Reserving the console's address in the router's settings prevents that.
 
