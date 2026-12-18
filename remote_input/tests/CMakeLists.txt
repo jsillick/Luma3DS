@@ -68,6 +68,11 @@ add_test_program(host_test host_test.c "${INC}/host.inc" "${INC}/host2.inc")
 # Nintendo WFC of DS games next to remote input.
 add_test_program(game_wm_test game_wm_test.c "${ROOT}/source/wifi/game_net.c")
 
+# The networks of System Settings as the game's WFC connections. With -DDS_ARM7_DIR=<folder of game.arm7 files> it also
+# looks for the functions in the games' code (from ndstool -x game.nds -7 game.arm7, never part of the repository).
+set(DS_ARM7_DIR "" CACHE PATH "ARM7 binaries of games for game_nvram_test")
+add_test_program(game_nvram_test game_nvram_test.c)
+
 # How DS games are changed.
 extract(launcher.inc "${ROOT}/source/arm7/launcher.c" --defines "(VENEER|LDR_|BX_)" --replace 0x02E00000 "(IO_MAP + 0x02E00000)"
 	"static u32* findVblank"
@@ -76,10 +81,10 @@ extract(launcher.inc "${ROOT}/source/arm7/launcher.c" --defines "(VENEER|LDR_|BX
 	"static void writeMirrorCheck" "static u32* patchMirrorCheck")
 add_test_program(launcher_test launcher_test.c "${INC}/launcher.inc")
 
-foreach(name sim sim_arm11 arm7_test arm11_test host_test launcher_test game_wm_test)
+foreach(name sim sim_arm11 arm7_test arm11_test host_test launcher_test game_wm_test game_nvram_test)
 	target_include_directories(${name} PRIVATE "${ROOT}/include" "${ROOT}/source")
 endforeach()
-foreach(name sim sim_arm11 host_test game_wm_test)
+foreach(name sim sim_arm11 host_test game_wm_test game_nvram_test)
 	sanitize(${name} -fsanitize=address,undefined)
 endforeach()
 sanitize(arm7_test -fsanitize=undefined)
@@ -114,6 +119,11 @@ add_test(NAME reconnect_arm11_no_firmware COMMAND arm11_test fw)
 add_test(NAME menu COMMAND host_test)
 add_test(NAME launcher COMMAND launcher_test)
 add_test(NAME game_wfc COMMAND game_wm_test)
+if(DS_ARM7_DIR)
+	add_test(NAME game_nvram COMMAND game_nvram_test "${DS_ARM7_DIR}")
+else()
+	add_test(NAME game_nvram COMMAND game_nvram_test)
+endif()
 add_test(NAME firmware COMMAND firmware_test)
 add_test(NAME settings COMMAND settings_test)
 # The finished program.

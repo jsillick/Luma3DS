@@ -25,6 +25,7 @@
 #include "types.h"
 #include "platform.h"
 #include "wifi/game_net.h"
+#include "wifi/game_nvram.h"
 #include "wifi/wifi.h"
 
 #ifndef GN_TEST
@@ -948,6 +949,10 @@ void gameNetCheck(void)
 	if(g_game == 0) g_game = (isTestedGame() ? 1 : 2);
 	if(g_game != 1) return;
 	setFlag(GN_FLAG_GAME);
+
+	bool haveNetworks = false;
+	for(u32 i = 0; i < DSR_MAX_NETWORKS; i++) haveNetworks |= g_shared.networks[i].ssidSize != 0;
+	gameNvramCheck(haveNetworks);
 
 	findTable();
 	if(g_ramTable == NULL) return;
