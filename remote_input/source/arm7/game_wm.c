@@ -81,7 +81,6 @@ enum
 	WM_STATECODE_PARENT_FOUND             = 5,
 	WM_STATECODE_CONNECT_START            = 6,
 	WM_STATECODE_CONNECTED                = 7,
-	WM_STATECODE_DISCONNECTED             = 9,  // Older SDKs also for leaving on our own, see hDisconnect().
 	WM_STATECODE_DCF_IND                  = 15,
 	WM_STATECODE_DISCONNECTED_FROM_MYSELF = 26
 };
@@ -641,9 +640,7 @@ static void hDisconnect(void *const msg)
 	memcpy(mac, STP(WMST_parentMacAddress), 6);
 	endConnection();
 	clearChildState(WM_STATE_IDLE);
-	// Like the game's own firmware: Older SDKs (the older WMStatus, see g_stShift) have no code for leaving on our own
-	// and their WCM doesn't know it, which hung Mario Kart DS on the next connection.
-	sendConnectInd(g_stShift != 0 ? WM_STATECODE_DISCONNECTED : WM_STATECODE_DISCONNECTED_FROM_MYSELF, mac);
+	sendConnectInd(WM_STATECODE_DISCONNECTED_FROM_MYSELF, mac);
 
 	u8 *const cb = cbBegin(WM_APIID_DISCONNECT, WM_ERRCODE_SUCCESS);
 	put16(cb + 8, tryBitmap);
