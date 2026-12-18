@@ -167,11 +167,8 @@ enum
 
 #define LLC_SIZE                8u  // AA AA 03 00 00 00 and the ethernet type.
 
-// The offsets above are the ones of Gen 4 Pokemon. In the older library of Mario Kart DS, everything from 0x20 on is 4
-// bytes lower (found by comparing the code of both). See findStatusLayout().
-#define STP(off)   (g_status + ((off) >= 0x20 ? (off) - g_stShift : (off)))
-#define ST16(off)  (*(vu16*)STP(off))
-#define ST32(off)  (*(vu32*)STP(off))
+#define ST16(off)  (*(vu16*)(g_status + (off)))
+#define ST32(off)  (*(vu32*)(g_status + (off)))
 
 // What g_shared.net[] contains.
 typedef enum
@@ -206,7 +203,6 @@ static u8 g_lastVramStat;
 static GnWord g_vramPos;
 
 static u8 *g_status;   // WMStatus of the game.
-static u32 g_stShift;  // See STP().
 static u8 *g_wm7buf;   // WMArm7Buf.
 static bool g_scanned; // We answered the last scan, so the end of it is ours too.
 // The first scan of Nintendo WFC while we are offline (see DsrShared.offline) is answered once we are connected, so the
@@ -334,7 +330,7 @@ static void clearChildState(const u32 newState)
 	ST32(WMST_VSyncFlag)          = 0;
 	ST32(WMST_wep_flag)           = 0;
 	ST16(WMST_wepMode)            = 0;
-	memset(STP(WMST_wepKey), 0, 80);
+	memset(g_status + WMST_wepKey, 0, 80);
 	ST16(WMST_beaconIndicateFlag) = 0;
 	ST16(WMST_state)              = newState;
 	REG_IME = ime;
@@ -345,7 +341,7 @@ static void clearChildState(const u32 newState)
 static void fixMac(void)
 {
 	const u8 *const mac = wifiGetMac();
-	if(g_status != NULL && mac != NULL) memcpy(STP(WMST_MacAddress), mac, 6);
+	if(g_status != NULL && mac != NULL) memcpy(g_status + WMST_MacAddress, mac, 6);
 }
 
 static void endConnection(void)
@@ -601,7 +597,7 @@ static void hStartConnect(void *const msg)
 	const u32 ime = REG_IME;
 	REG_IME = 0;
 	ST16(WMST_aid) = 1;
-	memcpy(STP(WMST_parentMacAddress), ap.bssid, 6);
+	memcpy(g_status + WMST_parentMacAddress, ap.bssid, 6);
 	ST16(WMST_curr_tgid)          = 0;
 	ST16(WMST_linkLevel)          = linkLevel(ap.snr);
 	ST16(WMST_child_bitmap)       = 1;
@@ -637,7 +633,7 @@ static void hDisconnect(void *const msg)
 	}
 
 	u8 mac[6];
-	memcpy(mac, STP(WMST_parentMacAddress), 6);
+	memcpy(mac, g_status + WMST_parentMacAddress, 6);
 	endConnection();
 	clearChildState(WM_STATE_IDLE);
 	sendConnectInd(WM_STATECODE_DISCONNECTED_FROM_MYSELF, mac);
@@ -662,7 +658,7 @@ static void hSetDcfData(void *const msg)
 	const GnWord addr    = get32(req + DCFDATA_data);
 	const u32 size       = get32(req + DCFDATA_size);
 	const u8 *const data = (const u8*)GN_PTR(addr);
-	memcpy(STP(WMST_dcf_destAdr), req + DCFDATA_destAdr, 6);
+	memcpy(g_status + WMST_dcf_destAdr, req + DCFDATA_destAdr, 6);
 
 	static const u8 llc[6] = {0xAA, 0xAA, 0x03, 0, 0, 0};
 	if(size > LLC_SIZE && isMainRam(addr) && memcmp(data, llc, sizeof(llc)) == 0)
@@ -807,23 +803,6 @@ static void findReportBuffer(const u32 *const get)
 	}
 }
 
-// The original StartScanEx saves the scan buffer of the request in WMStatus.pInfoBuf ("str rX, [rY, #pInfoBuf]") near
-// its start: 0x184 in Gen 4 Pokemon, 0x180 in Mario Kart DS. Anything else is a layout we don't know.
-static bool findStatusLayout(void)
-{
-	const GnWord scan = g_orig[WM_APIID_START_SCAN_EX];
-	if(scan & 1) return false;
-	const u32 *const code = (const u32*)GN_PTR(scan);
-	for(u32 i = 0; i < 48; i++)
-	{
-		if((code[i] & 0x0FF00FFFu) == (0x05800000u | WMST_pInfoBuf)) g_stShift = 0;
-		else if((code[i] & 0x0FF00FFFu) == (0x05800000u | (WMST_pInfoBuf - 4))) g_stShift = 4;
-		else continue;
-		return true;
-	}
-	return false;
-}
-
 // The original Disable gets a buffer for its answer, writes its API ID into it ("mov r1, #4; strh r1, [r0]"), and
 // sends it with the next call. Other calls can come before (in Mario Kart DS one that returns the work area). Only when
 // the code is in VRAM, so only once the game sends a request through the table (ready()). While the game is still
@@ -847,8 +826,6 @@ static void findFunctions(void)
 	if(found[1] == 0 || (found[0] & 3) != 0 || (found[1] & 1) != 0) return;
 	// In Gen 4 Pokemon both calls go through veneers to the ARM7 WRAM.
 	for(u32 i = 0; i < 2; i++) if(!isExt(found[i]) && !isMainRam(found[i]) && !isArm7Wram(found[i])) return;
-
-	if(!findStatusLayout()) return;
 
 	g_returnResult = (ReturnResultFunc)GN_PTR(found[1]);
 	g_getBuffer    = (GetBufferFunc)GN_PTR(found[0]);
