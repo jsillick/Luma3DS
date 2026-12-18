@@ -4,13 +4,13 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/mman.h>
+#include "pc.h"
 #include <ucontext.h>
 
 // Same job as coSwitch() in start.s. The saved stack pointers are replaced by contexts.
 static ucontext_t g_hostCtx, g_coCtx;
 static int g_inCo = 0;
-#include "../source/arm7/main.c"
+#include "arm7_main.inc"
 
 static char g_coStack[65536];
 void coSwitch(void **oldSp, void *newSp)
@@ -85,7 +85,7 @@ static void connectNow(void)
 
 int main(int argc, char **argv)
 {
-	if(mmap((void*)0x4000000, 0x1000, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0) == MAP_FAILED) return 1;
+	mapIo(0x4000000, 0x1000);
 	getcontext(&g_coCtx); g_coCtx.uc_stack.ss_sp = g_coStack; g_coCtx.uc_stack.ss_size = sizeof(g_coStack); makecontext(&g_coCtx, coMain, 0);
 	if(argc > 1) // Without networks.
 	{

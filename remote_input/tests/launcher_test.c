@@ -5,7 +5,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <assert.h>
-#include <sys/mman.h>
+#include "pc.h"
 #include "types.h"
 typedef void (*KeysFunc)(u16 *extKeys, u16 value);
 static void launcherKeysThumb(void) {}
@@ -40,9 +40,9 @@ static void makeGame(const u32 extKeys)
 
 int main(void)
 {
-	code = mmap(NULL, WORDS * 4, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_32BIT, -1, 0);
+	code = mmap(NULL, WORDS * 4, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
 	assert(code != MAP_FAILED);
-	assert(mmap((void*)VENEER, 0x1000, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0) == (void*)VENEER);
+	mapIo((u32)VENEER, 0x1000);
 	s32 toRuntime;
 
 	// The interrupt table and its address after the game has copied itself.

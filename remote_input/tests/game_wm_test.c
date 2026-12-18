@@ -4,7 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/mman.h>
+#include "pc.h"
 #include "types.h"
 #include "platform.h"
 #include "wifi/game_net.h"
@@ -20,8 +20,8 @@ static u16 fifoCnt;
 #define REG_IME            regIme
 #define REG_IPC_FIFO_CNT   fifoCnt
 #define REG_IPC_FIFO_SEND  fifoSend
-#define GN_ADDR(ptr)       ((GnWord)(ptr))
-#define GN_PTR(addr)       ((void*)(GnWord)(addr))
+#define GN_ADDR(ptr)       ((GnWord)(ptr) - IO_MAP) // See pc.h
+#define GN_PTR(addr)       ((void*)(IO_MAP + (u32)(addr)))
 static u32 origCalls[46];
 #define GN_CALL_ORIG(id, msg)  (origCalls[id]++, (void)(msg))
 
@@ -43,7 +43,7 @@ u32 AR6K_wmiSend(const u8 dst[6], const u16 type, const void *const data, const 
 #define CHECK(x) do { if(!(x)) { printf("check failed: %s (line %d)\n", #x, __LINE__); exit(1); } } while(0)
 
 // The game's memory.
-#define RAM        ((u8*)0x02000000)
+#define RAM        ((u8*)(IO_MAP + 0x02000000))
 #define STATUS     (RAM + 0x1000)
 #define WM7BUF     (RAM + 0x2000)
 #define CB         (RAM + 0x3000)
@@ -69,7 +69,7 @@ static void msgWords(u32 a, u32 b, u32 c, u32 d, u32 e)
 static void scanEx(u32 channels, const char *ssid)
 {
 	memset(MSG, 0, 0x80); put16(MSG, WM_APIID_START_SCAN_EX); put16(MSG + SCANEX_channelList, channels);
-	put32(MSG + SCANEX_scanBuf, (u32)(GnWord)SCANBUF); put16(MSG + SCANEX_scanBufSize, 0x400);
+	put32(MSG + SCANEX_scanBuf, (u32)GN_ADDR(SCANBUF)); put16(MSG + SCANEX_scanBufSize, 0x400);
 	memset(MSG + SCANEX_bssid, 0xFF, 6); put16(MSG + SCANEX_ssidLength, strlen(ssid)); memcpy(MSG + SCANEX_ssid, ssid, strlen(ssid));
 	numResults = 0; hStartScanEx(MSG);
 }
@@ -84,11 +84,7 @@ static void receive(u16 port, const char *text)
 
 int main(void)
 {
-	if(mmap(RAM, 0x10000, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0) == MAP_FAILED)
-	{
-		printf("mmap failed\n");
-		return 1;
-	}
+	mapIo(0x02000000, 0x10000);
 
 	// The table: All entries in the code in VRAM, 21-23 the same.
 	static GnWord table[46], other[46];
@@ -107,7 +103,7 @@ int main(void)
 	other[0] = 0; CHECK(!isOurTable(other));
 
 	// Without the functions for answering, everything goes to the original.
-	msgWords(WM_APIID_INITIALIZE, (u32)(GnWord)WM7BUF, (u32)(GnWord)STATUS, 0, 0);
+	msgWords(WM_APIID_INITIALIZE, (u32)GN_ADDR(WM7BUF), (u32)GN_ADDR(STATUS), 0, 0);
 	hInitialize(MSG); CHECK(origCalls[WM_APIID_INITIALIZE] == 1 && g_status == STATUS && g_wm7buf == WM7BUF);
 	CHECK(memcmp(STATUS + WMST_MacAddress, MAC, 6) == 0); // The one of the Wi-Fi chip.
 	g_apValid = true; scanEx(1<<5, ""); CHECK(origCalls[WM_APIID_START_SCAN_EX] == 1 && numResults == 0);
@@ -122,7 +118,7 @@ int main(void)
 	scanEx(1<<0, ""); CHECK(numResults == 1 && r16(results[0]) == WM_APIID_START_SCAN_EX && r16(results[0] + 2) == 0);
 	CHECK(r16(results[0] + 8) == WM_STATECODE_PARENT_NOT_FOUND && r16(results[0] + 14) == 0);
 	scanEx(1<<5, "Hom"); CHECK(numResults == 1 && r16(results[0] + 8) == WM_STATECODE_PARENT_FOUND && r16(results[0] + 14) == 1);
-	CHECK(r32(results[0] + 16) == (u32)(GnWord)SCANBUF && r16(results[0] + 80) == 3);
+	CHECK(r32(results[0] + 16) == (u32)GN_ADDR(SCANBUF) && r16(results[0] + 80) == 3);
 	CHECK(memcmp(SCANBUF + BSS_bssid, g_ap.bssid, 6) == 0 && r16(SCANBUF + BSS_ssidLength) == 4 && memcmp(SCANBUF + BSS_ssid, "Home", 4) == 0);
 	CHECK(r16(SCANBUF + BSS_channel) == 6 && r16(SCANBUF + BSS_capaInfo) == 1 && r16(SCANBUF + BSS_gameInfoLength) == 0);
 	CHECK(r16(STATUS + WMST_state) == WM_STATE_SCAN);
@@ -138,7 +134,7 @@ int main(void)
 	hStartConnect(MSG); CHECK(origCalls[WM_APIID_START_CONNECT] == 1 && numResults == 0 && !gameNetEnabled());
 
 	// Our network.
-	msgWords(WM_APIID_START_CONNECT, (u32)(GnWord)SCANBUF, 0, 0, 0);
+	msgWords(WM_APIID_START_CONNECT, (u32)GN_ADDR(SCANBUF), 0, 0, 0);
 	hStartConnect(MSG); CHECK(origCalls[WM_APIID_START_CONNECT] == 1 && numResults == 2);
 	CHECK(r16(results[0] + 8) == WM_STATECODE_CONNECT_START && r16(results[1] + 8) == WM_STATECODE_CONNECTED);
 	CHECK(memcmp(results[1] + 16, g_ap.bssid, 6) == 0 && r16(STATUS + WMST_state) == WM_STATE_CHILD && gameNetEnabled());
@@ -146,12 +142,12 @@ int main(void)
 
 	// What the original StartDCF does.
 	put16(STATUS + WMST_state, WM_STATE_DCF_CHILD); put32(STATUS + WMST_dcf_flag, 1);
-	put32(STATUS + WMST_dcf_recvBuf, (u32)(GnWord)RECV0); put32(STATUS + WMST_dcf_recvBuf + 4, (u32)(GnWord)RECV1);
+	put32(STATUS + WMST_dcf_recvBuf, (u32)GN_ADDR(RECV0)); put32(STATUS + WMST_dcf_recvBuf + 4, (u32)GN_ADDR(RECV1));
 	put16(STATUS + WMST_dcf_recvBufSize, 0x620);
 
 	// Sending: LLC header, then IP.
 	static const u8 llc[12] = {0xAA, 0xAA, 3, 0, 0, 0, 8, 0, 0x45, 1, 2, 3};
-	memcpy(DATA, llc, sizeof(llc)); msgWords(WM_APIID_SET_DCF_DATA, 0, 0, (u32)(GnWord)DATA, sizeof(llc));
+	memcpy(DATA, llc, sizeof(llc)); msgWords(WM_APIID_SET_DCF_DATA, 0, 0, (u32)GN_ADDR(DATA), sizeof(llc));
 	memcpy(MSG + DCFDATA_destAdr, g_ap.bssid, 6); numResults = 0; hSetDcfData(MSG);
 	CHECK(numResults == 1 && r16(results[0]) == WM_APIID_SET_DCF_DATA && r16(results[0] + 2) == 0);
 	CHECK(gameNetSend() == 0 && sends == 1 && sentType == 0x800 && sentSize == 4 && memcmp(sentData, llc + 8, 4) == 0);
@@ -159,19 +155,19 @@ int main(void)
 	DATA[0] = 0; hSetDcfData(MSG); CHECK(gameNetSend() == 0 && sends == 1); // Not LLC: Dropped.
 
 	// Receiving: Through the buffer for reports, only if it's free.
-	static u8 wm[12]; put32(wm + 8, (u32)(GnWord)CB);
-	memcpy(WMBUF, wm, 12); put32(bufferPtr, (u32)(GnWord)WMBUF);
+	static u8 wm[12]; put32(wm + 8, (u32)GN_ADDR(CB));
+	memcpy(WMBUF, wm, 12); put32(bufferPtr, (u32)GN_ADDR(WMBUF));
 	g_mutex = mutex; g_busy = &busy; g_bufferPtr = bufferPtr;
 	receive(INPUT_REDIRECTION_PORT, "keys"); receive(80, "hello"); receive(80, "again");
 	mutex[2] = 1; gameNetCheck(); CHECK(fifoSends == 0); mutex[2] = 0;
 	fifoCnt = 2; gameNetCheck(); CHECK(fifoSends == 0); fifoCnt = 0;
 	memset(CB, 0, 0x80); gameNetCheck(); fifoSends += fifoSend != 0;
-	CHECK(fifoSend == ((u32)(GnWord)CB<<6 | 10) && (busy & 1) && r16(CB) == WM_APIID_START_DCF && r16(CB + 4) == WM_STATECODE_DCF_IND);
-	CHECK(r32(CB + 8) == (u32)(GnWord)RECV1 && r16(STATUS + WMST_dcf_recvBufSel) == 1);
+	CHECK(fifoSend == ((u32)GN_ADDR(CB)<<6 | 10) && (busy & 1) && r16(CB) == WM_APIID_START_DCF && r16(CB + 4) == WM_STATECODE_DCF_IND);
+	CHECK(r32(CB + 8) == (u32)GN_ADDR(RECV1) && r16(STATUS + WMST_dcf_recvBufSel) == 1);
 	CHECK(r16(RECV1 + DCF_length) == 8 + 33 && memcmp(RECV1 + DCF_data, llc, 8) == 0 && memcmp(RECV1 + DCF_data + 8 + 28, "hello", 5) == 0);
 	CHECK(memcmp(RECV1 + DCF_srcAdrs, g_ap.bssid, 6) == 0 && memcmp(RECV1 + DCF_destAdrs, MAC, 6) == 0);
 	fifoSend = 0; gameNetCheck(); CHECK(fifoSend == 0); // The ARM9 hasn't taken it yet.
-	busy = 0; gameNetCheck(); CHECK(fifoSend != 0 && r32(CB + 8) == (u32)(GnWord)RECV0 && memcmp(RECV0 + DCF_data + 36, "again", 5) == 0);
+	busy = 0; gameNetCheck(); CHECK(fifoSend != 0 && r32(CB + 8) == (u32)GN_ADDR(RECV0) && memcmp(RECV0 + DCF_data + 36, "again", 5) == 0);
 	busy = 0; fifoSend = 0; gameNetCheck(); CHECK(fifoSend == 0 && g_shared.net[GN_STAT_RECEIVED] == 2); // Remote input stays ours.
 
 	// Disconnecting.
@@ -184,7 +180,7 @@ int main(void)
 	CHECK(origCalls[WM_APIID_RESET] == 1);
 
 	// A reset ends our connection, too.
-	put16(STATUS + WMST_state, WM_STATE_IDLE); msgWords(WM_APIID_START_CONNECT, (u32)(GnWord)SCANBUF, 0, 0, 0);
+	put16(STATUS + WMST_state, WM_STATE_IDLE); msgWords(WM_APIID_START_CONNECT, (u32)GN_ADDR(SCANBUF), 0, 0, 0);
 	hStartConnect(MSG); CHECK(gameNetEnabled()); hReset(MSG); CHECK(!gameNetEnabled() && origCalls[WM_APIID_RESET] == 2);
 
 	printf("OK\n");

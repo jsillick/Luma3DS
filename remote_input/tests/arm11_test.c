@@ -9,7 +9,7 @@
 static ucontext_t g_hostCtx, g_coCtx;
 static int g_inCo = 0;
 void coSwitch(void **oldSp, void *newSp);
-#include "../source/arm11/main.c"
+#include "arm11/main.c"
 
 static char g_coStack[65536];
 void coSwitch(void **oldSp, void *newSp)

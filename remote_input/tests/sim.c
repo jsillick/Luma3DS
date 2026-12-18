@@ -3,7 +3,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/mman.h>
+#include "pc.h"
 #include "types.h"
 #include "platform.h"
 #include "drivers/tmio.h"
@@ -308,7 +308,7 @@ bool TMIO_present(void) { return true; }
 // The chip was reset before this.
 void TMIO_init(void)
 {
-	if(*(vu8*)(g_ioBase + 0x40180) != 1 || *(vu16*)(g_ioBase + 0x47014) != 0 || *(vu16*)(g_ioBase + 0x47028) != 1) FAIL("power");
+	if(*(vu8*)(IO_MAP + g_ioBase + 0x40180) != 1 || *(vu16*)(IO_MAP + g_ioBase + 0x47014) != 0 || *(vu16*)(IO_MAP + g_ioBase + 0x47028) != 1) FAIL("power");
 	selected = running = stubRan = lzDone = false; bmiSize = bmiOutPos = bmiOutSize = 0; memset(hostInterest, 0, sizeof(hostInterest)); memset(func0, 0, sizeof(func0));
 }
 #else
@@ -320,7 +320,7 @@ void TMIO_powerupSequence(TmioPort *const p) { (void)p; coYield(); }
 #ifndef __ARM11__
 // In DS mode the 3DS side leaves the antenna with the radio of the DS. The chip doesn't answer then. Switching it back
 // doesn't touch the firmware in the RAM (test 18).
-static bool dsRadio(void) { return (*(vu16*)0x4004C04 & 0x100) != 0; }
+static bool dsRadio(void) { return (*(vu16*)(IO_MAP + 0x4004C04) & 0x100) != 0; }
 #else
 static bool dsRadio(void) { return false; }
 #endif
@@ -394,13 +394,13 @@ int main(int argc, char **argv)
 	const char *const mode = argc > 1 ? argv[1] : "";
 #ifdef __ARM11__
 	g_ioBase = 0x10100000;
-	if(mmap((void*)(uintptr_t)g_ioBase, 0x50000, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0) == MAP_FAILED) FAIL("mmap");
-	*(vu16*)(g_ioBase + 0x47014) = 1;
+	mapIo(g_ioBase, 0x50000);
+	*(vu16*)(IO_MAP + g_ioBase + 0x47014) = 1;
 	CHECK(wifiStart() == AR6K_ERR_FW_FILE);
 #else
 	// The register that selects the chip.
-	if(mmap((void*)0x4004000, 0x1000, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0) == MAP_FAILED) FAIL("mmap");
-	*(vu16*)0x4004C04 = 0x101;
+	mapIo(0x4004000, 0x1000);
+	*(vu16*)(IO_MAP + 0x4004C04) = 0x101;
 #endif
 	memcpy(g_shared.networks[1].ssid, "Home", 4); g_shared.networks[1].ssidSize = 4; memcpy(g_shared.networks[1].pmk, PMK, 32);
 #ifndef __ARM11__
@@ -409,18 +409,18 @@ int main(int argc, char **argv)
 	if(strncmp(mode, "reuse", 5) == 0 || strncmp(mode, "damaged", 7) == 0)
 	{
 		const bool damaged = mode[0] == 'd', ds = strstr(mode, "_ds") != NULL;
-		*(vu16*)0x4004C04 = (ds ? 0x101 : 0x001);
+		*(vu16*)(IO_MAP + 0x4004C04) = (ds ? 0x101 : 0x001);
 		ramFw = !damaged;
 		if(damaged)
 		{
 			const u32 r = wifiStart();
 			printf("damaged: res %u step %u boot %u\n", r, wifiGetStatus()->step, wifiGetStatus()->bootStep);
 			CHECK(r == AR6K_ERR_NO_FW && wifiGetStatus()->step == WIFI_STEP_FIRMWARE && uploads == 0 && ramBootFails == 1);
-			CHECK(*(vu16*)0x4004C04 == 1);
+			CHECK(*(vu16*)(IO_MAP + 0x4004C04) == 1);
 			printf("OK\n"); return 0;
 		}
 		connectOk();
-		CHECK(*(vu16*)0x4004C04 == 1); // The chip belongs to us now.
+		CHECK(*(vu16*)(IO_MAP + 0x4004C04) == 1); // The chip belongs to us now.
 		CHECK(uploads == 0 && ramBootFails == 0 && boots == 1);
 		input(0xFFE, 0x2000000, 0x800800, false); step(1); CHECK(inputRedirectionGetPressed() == 1);
 		wifiStop(); connectOk(); CHECK(uploads == 0 && ramBootFails == 0 && boots == 2); // Later starts restart it, too.
@@ -519,9 +519,9 @@ int main(int argc, char **argv)
 	g_shared.networks[1].pmk[0] ^= 1; u32 r = wifiStart(); printf("wrong key: res %X step %u\n", r, wifiGetStatus()->step); CHECK(r != 0);
 	g_shared.networks[1].ssid[0] = 'h'; r = wifiStart(); printf("unknown network: res %X step %u\n", r, wifiGetStatus()->step); CHECK(r == WIFI_ERR_NOT_FOUND);
 #ifdef __ARM11__
-	CHECK(*(vu16*)(g_ioBase + 0x47014) == 1 && *(vu8*)(g_ioBase + 0x40180) == 0 && *(vu16*)(g_ioBase + 0x47028) == 0); // Like before.
+	CHECK(*(vu16*)(IO_MAP + g_ioBase + 0x47014) == 1 && *(vu8*)(IO_MAP + g_ioBase + 0x40180) == 0 && *(vu16*)(IO_MAP + g_ioBase + 0x47028) == 0); // Like before.
 #else
-	CHECK(*(vu16*)0x4004C04 == 1);
+	CHECK(*(vu16*)(IO_MAP + 0x4004C04) == 1);
 #endif
 	printf("OK\n"); return 0;
 }

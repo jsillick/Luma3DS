@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Takes functions and constants out of a source file, so the tests run the real code without the rest of it.
-usage: extract.py input.c output.inc [--defines regex] [--replace old new] [start of a function ...]"""
+usage: extract.py input.c output.inc [--all] [--defines regex] [--replace old new] [start of a function ...]
+--all takes the whole file."""
 import re, sys
 
 src, out, args = open(sys.argv[1]).read(), sys.argv[2], sys.argv[3:]
@@ -10,6 +11,9 @@ while args:
     arg = args.pop(0)
     if arg == '--replace':
         replace.append((args.pop(0), args.pop(0)))
+        continue
+    if arg == '--all':
+        parts.append(src)
         continue
     if arg == '--defines':
         arg = args.pop(0)
