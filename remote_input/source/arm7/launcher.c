@@ -66,6 +66,7 @@ static u32 g_keysHook;                   // See patchKeys().
 static void (*g_vblank)(void), (*g_newVblank)(void);
 static u32 g_entry;                      // Where the game starts.
 static u32 *g_resetHook;                 // See findResetTitle().
+static u32 *g_mirrorCheck = NULL;        // See patchMirrorCheck().
 static const u32 g_resetEntry = (u32)launcherReset;
 static u32 g_frames = 0;
 static u32 g_valueBits;
@@ -296,6 +297,46 @@ static bool usesSdk5(const u32 *const code, const u32 words)
 	return false;
 }
 
+// The start code of the game's ARM7 tests whether 0x02400000 is a mirror of 0x02000000, and stores the result at
+// 0x027FFFFA for both processors. It is a mirror on a DS (4 MB) but not on an IS-NITRO debugger (8 MB). We keep the
+// 32 MB of the 3DS on for our program, so the game would believe it runs on a debugger, and with that changes how it
+// uses its memory. Some games then show broken graphics, or depend on what is left in RAM above 4 MB. So make the
+// function always report a DS, like nds-bootstrap does (patchMirrorCheck()). Returns its position or NULL.
+static void writeMirrorCheck(u32 *const func)
+{
+	static const u32 code[5] =
+	{
+		0xE3A01001, // mov r1, #1
+		0xE59F2004, // ldr r2, =0x027FFFFA
+		0xE1C210B0, // strh r1, [r2]
+		0xE12FFF1E, // bx lr
+		0x027FFFFA
+	};
+	memcpy(func, code, sizeof(code));
+}
+
+static u32* patchMirrorCheck(u32 *const code, const u32 words)
+{
+	for(u32 i = 8; i < words; i++)
+	{
+		if(code[i] != 0x027FFFFA) continue;
+
+		// The function ends before its constants, and the previous one with bx lr.
+		u32 start = i - 4;
+		while(start > 1 && start + 40 > i && code[start - 1] != 0xE12FFF1E) start--;
+		if(code[start - 1] != 0xE12FFF1E) return NULL;
+		// It must load this constant with ldr rX, [pc, #x].
+		bool loads = false;
+		for(u32 j = start; j < i && !loads; j++)
+			loads = (code[j] & 0xFFFF0000) == 0xE59F0000 && j + 2 + (code[j] & 0xFFF) / 4 == i;
+		if(!loads) return NULL;
+
+		writeMirrorCheck(&code[start]);
+		return &code[start];
+	}
+	return NULL;
+}
+
 static bool prepare(const u32 *const header)
 {
 	if(calcSum() != g_info.sum) return false; // Something has overwritten us.
@@ -309,6 +350,7 @@ static bool prepare(const u32 *const header)
 	g_vblankHook = g_title ? findVblankTitle(code, words, &g_toRuntime) : findVblank(code, words, &g_toRuntime);
 	if(g_vblankHook == NULL) return false;
 	g_sdk5 = g_title || usesSdk5(code, words);
+	if(!g_sdk5) g_mirrorCheck = patchMirrorCheck(code, words);
 
 	DsrHostConfig config =
 	{
@@ -357,6 +399,7 @@ u32 launcherRestart(void)
 		u32 *const keys = g_code + g_keysHook - 16;
 		if(g_keysHook != 0 && g_title) patchKeysTitle(keys, 18, g_toRuntime);
 		else if(g_keysHook != 0)       patchKeys(keys, 18, g_toRuntime);
+		if(g_mirrorCheck != NULL)      writeMirrorCheck(g_mirrorCheck); // The original code is back.
 		if(g_title) hookResetTitle();
 	}
 	return g_entry;

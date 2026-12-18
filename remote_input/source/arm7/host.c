@@ -494,6 +494,15 @@ static void newVblank(void)
 	g_config.vblank();
 
 	dsrFrame++;
+	// The game is using the SPI bus, for example to read the settings for its wireless library at the start of it. A
+	// thread of Pokemon Diamond with a high priority then waits in a loop until the bus is free, and if we make the
+	// transfer take longer the thread that does it may never get to run again. So keep this as short as possible.
+	if(spiBusy())
+	{
+		dsrWlVBlank();
+		checkHomePower(false, 0);
+		return;
+	}
 	dsrKeysVBlank();
 	if(dsrKeysChanged)
 	{
@@ -553,7 +562,7 @@ static void newKeys(u16 *const extKeys, const u16 value)
 	if(g_hostStatus.state != RUNNING) return;
 
 	// Interrupts are handled one after the other so this can't happen while the core is already running.
-	if(REG_VCOUNT <= KEY_LAST_LINE)
+	if(REG_VCOUNT <= KEY_LAST_LINE && !spiBusy()) // See newVblank().
 	{
 		runCore(KEY_LINES);
 		gameNetCheck();
@@ -619,6 +628,7 @@ static void debugFill(u32 *const out)
 		for(u32 i = 0; i < 16; i++) out[69 + j * 16 + i] = *(vu32*)(addr - 32 + i * 4);
 	}
 	out[117] = valueBits;
+	out[210] = *(vu16*)((valueBits & isSdk5) ? 0x02FFFFFA : 0x027FFFFA); // Main memory the game has found, 1: 4 MB.
 	out[118] = g_shared.stackUsed;
 	out[119] = g_shared.keyLines;
 }

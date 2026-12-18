@@ -222,6 +222,14 @@ static void dsrWlScanRam(void) {
 #define REG_VRAMSTAT (*(vu8*)0x04000240)
 
 static bool dsrWlVramChecked = false;
+static u32 dsrWlVramTries = 0, dsrWlVramFrame = 0;
+static u8 dsrWlVramStat = 0;
+
+// Scanning VRAM costs the game time on the bus to the RAM, because our code runs there. Doing it in each frame disturbed
+// the graphics of games that keep their own wireless code there (Pokemon Diamond). So only a few times after the game
+// has given VRAM to the ARM7, while it copies its code there.
+#define DSR_WL_VRAM_TRIES 8
+#define DSR_WL_VRAM_DELAY 30 // Frames.
 
 // Games with an ARM7 wireless library that runs in VRAM copy it there each time they start wireless communication.
 // nds-bootstrap moves the original to the DSi WRAM.
@@ -237,10 +245,16 @@ static void dsrWlPatch(void) {
 
 // In case the game has loaded the original code again. The function is at the start of the code.
 static void dsrWlCheck(void) {
-	dsrWl.vram |= 1 << (REG_VRAMSTAT & 3);
-	if (REG_VRAMSTAT == 0) {
+	const u8 stat = REG_VRAMSTAT;
+	dsrWl.vram |= 1 << (stat & 3);
+	if (stat != dsrWlVramStat) {
+		dsrWlVramStat = stat;
 		dsrWlVramChecked = false;
-	} else if (!dsrWlVramChecked) {
-		dsrWlVramChecked = dsrWlScan(0x06000000, 0x06001800);
+		dsrWlVramTries = 0;
+		dsrWlVramFrame = dsrFrame;
 	}
+	if (stat == 0 || dsrWlVramChecked || dsrWlVramTries >= DSR_WL_VRAM_TRIES || (s32)(dsrFrame - dsrWlVramFrame) < 0) return;
+	dsrWlVramTries++;
+	dsrWlVramFrame = dsrFrame + DSR_WL_VRAM_DELAY;
+	dsrWlVramChecked = dsrWlScan(0x06000000, 0x06001800);
 }

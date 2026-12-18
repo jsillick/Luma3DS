@@ -58,7 +58,8 @@ add_test_program(game_wm_test game_wm_test.c "${ROOT}/source/wifi/game_net.c")
 # How DS games are changed.
 extract(launcher.inc "${ROOT}/source/arm7/launcher.c" --defines "(VENEER|LDR_|BX_)" "static u32* findVblank"
 	"static bool isWram" "static u32* findVblankTitle" "static u32 patchKeysTitle" "static u32* findResetTitle"
-	"static bool patchKeysArm" "static bool patchKeysThumb" "static u32 patchKeys" "static bool usesSdk5")
+	"static bool patchKeysArm" "static bool patchKeysThumb" "static u32 patchKeys" "static bool usesSdk5"
+	"static void writeMirrorCheck" "static u32* patchMirrorCheck")
 add_test_program(launcher_test launcher_test.c "${INC}/launcher.inc")
 
 foreach(name sim sim_arm11 arm7_test arm11_test host_test launcher_test game_wm_test)

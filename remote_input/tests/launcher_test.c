@@ -111,6 +111,25 @@ int main(void)
 	code[2010] = 0x027FFE00; assert(findResetTitle(code, WORDS) == NULL);
 	code[2010] = 0x02FFFE00; assert(findResetTitle(code, 2010) == NULL);
 
+	// The memory test in the start code of the ARM7 always reports a DS with 4 MB.
+	#define CHECK (3000u)
+	static const u32 report[5] = {0xE3A01001, 0xE59F2004, 0xE1C210B0, 0xE12FFF1E, 0x027FFFFA};
+	memset(code, 0, WORDS * 4);
+	code[CHECK - 1] = 0xE12FFF1E;  // bx lr of the function before it
+	code[CHECK + 2] = 0xE59F0018;  // ldr r0, [pc, #24]
+	code[CHECK + 10] = 0x027FFFFA;
+	assert(patchMirrorCheck(code, WORDS) == &code[CHECK] && memcmp(&code[CHECK], report, sizeof(report)) == 0);
+	assert(code[CHECK + 10] == 0x027FFFFA && code[CHECK - 1] == 0xE12FFF1E);
+	// After a soft reset.
+	code[CHECK] = 0; writeMirrorCheck(&code[CHECK]); assert(memcmp(&code[CHECK], report, sizeof(report)) == 0);
+	// Unknown code: Nothing loads the address, or no function start.
+	memset(code, 0, WORDS * 4); code[CHECK - 1] = 0xE12FFF1E; code[CHECK + 2] = 0xE59F0014; code[CHECK + 10] = 0x027FFFFA;
+	memcpy(before, code, sizeof(before));
+	assert(patchMirrorCheck(code, WORDS) == NULL && memcmp(before, code, sizeof(before)) == 0);
+	memset(code, 0, WORDS * 4); code[CHECK + 2] = 0xE59F0018; code[CHECK + 10] = 0x027FFFFA;
+	assert(patchMirrorCheck(code, WORDS) == NULL);
+	code[8] = 0x027FFFFA; assert(patchMirrorCheck(code, WORDS) == NULL); // Not at the start.
+
 	puts("Launcher OK");
 	return 0;
 }
