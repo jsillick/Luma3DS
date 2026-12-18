@@ -161,10 +161,10 @@ int main(int argc, char **argv)
 		const u32 size = (u32)fread(bin, 1, sizeof(bin), f);
 		fclose(f);
 		games++;
-		// Diamond, Pearl, Platinum, HeartGold and SoulSilver must work (see isTestedGame()).
+		// Diamond, Pearl, Platinum, HeartGold, SoulSilver and Mario Kart DS must work (see isTestedGame()).
 		const bool gen4 = strncmp(entry->d_name, "D_", 2) == 0 || strncmp(entry->d_name, "P_", 2) == 0
 		               || strncmp(entry->d_name, "PL_", 3) == 0 || strncmp(entry->d_name, "HG_", 3) == 0
-		               || strncmp(entry->d_name, "SS_", 3) == 0;
+		               || strncmp(entry->d_name, "SS_", 3) == 0 || strncmp(entry->d_name, "MK_", 3) == 0;
 		const bool found = checkGame(entry->d_name, bin, size);
 		CHECK(found || !gen4);
 		withTable += found;

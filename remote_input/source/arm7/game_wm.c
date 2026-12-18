@@ -796,23 +796,27 @@ static void findReportBuffer(const u32 *const get)
 	}
 }
 
-// The original Disable gets a buffer for its answer and sends it, which are the first 2 calls in it. Only when the code
-// is in VRAM, so only once the game sends a request through the table (ready()). While the game is still copying its
-// code to VRAM, the old contents there can look like calls to other places, and calling those freezes the game.
+// The original Disable gets a buffer for its answer, writes its API ID into it ("mov r1, #4; strh r1, [r0]"), and
+// sends it with the next call. Other calls can come before (in Mario Kart DS one that returns the work area). Only when
+// the code is in VRAM, so only once the game sends a request through the table (ready()). While the game is still
+// copying its code to VRAM, the old contents there can look like calls to other places, and calling those freezes the
+// game.
 static void findFunctions(void)
 {
 	if(g_getBuffer != NULL || !g_haveOrig || (REG_VRAMSTAT & 3) == 0) return;
 
 	const GnWord disable = g_orig[WM_APIID_DISABLE];
 	if(disable & 1) return; // Thumb.
+	const u32 *const code = (const u32*)GN_PTR(disable);
 	GnWord found[2] = {0, 0};
-	u32 numFound = 0;
-	for(u32 i = 0; i < 24 && numFound < 2; i++)
+	for(u32 i = 0; i < 24 && found[1] == 0; i++)
 	{
 		const GnWord target = branchTarget(disable + i * 4);
-		if(target != 0) found[numFound++] = target;
+		if(target == 0) continue;
+		if(found[0] != 0) found[1] = target;
+		else if(code[i + 1] == 0xE3A01000u + WM_APIID_DISABLE && code[i + 2] == 0xE1C010B0u) found[0] = target;
 	}
-	if(numFound < 2 || (found[0] & 3) != 0 || (found[1] & 1) != 0) return;
+	if(found[1] == 0 || (found[0] & 3) != 0 || (found[1] & 1) != 0) return;
 	// In Gen 4 Pokemon both calls go through veneers to the ARM7 WRAM.
 	for(u32 i = 0; i < 2; i++) if(!isExt(found[i]) && !isMainRam(found[i]) && !isArm7Wram(found[i])) return;
 
@@ -834,8 +838,9 @@ static const GnWord g_ranges[][2] =
 
 static bool isTestedGame(void)
 {
-	// Diamond, Pearl, Platinum, HeartGold, SoulSilver in all regions. The 4th letter is the region.
-	static const u32 codes[] = {0x414441, 0x415041, 0x555043, 0x4B5049, 0x475049};
+	// Diamond, Pearl, Platinum, HeartGold, SoulSilver, Mario Kart DS in all regions. The 4th letter is the region.
+	// Each one's lookups are checked against its real code by tests/game_wm_games_test.c and game_nvram_test.c.
+	static const u32 codes[] = {0x414441, 0x415041, 0x555043, 0x4B5049, 0x475049, 0x434D41};
 	const u32 code = GAME_CODE & 0xFFFFFFu;
 	if(UNIT_CODE != 0) return false;
 	for(u32 i = 0; i < sizeof(codes) / sizeof(codes[0]); i++) if(code == codes[i]) return true;
