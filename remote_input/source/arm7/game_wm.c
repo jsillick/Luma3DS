@@ -444,10 +444,17 @@ static void hStartScanEx(void *const msg)
 	answerScan(msg, false);
 }
 
+// Is somebody using the buffer for answers or the FIFO? Then answering from the interrupt handler would wait for them
+// forever (the game's getBuffer locks a mutex and sleeps), which froze Mario Kart DS in its second Test Connection.
+static bool canAnswerInInterrupt(void)
+{
+	return g_mutex != NULL && g_mutex[2] == 0 && (*g_busy & BIT(0)) == 0 && (REG_IPC_FIFO_CNT & BIT(1)) == 0;
+}
+
 // Answers a held scan when we are connected, or with nothing found when connecting failed or takes too long.
 static void checkHeldScan(void)
 {
-	if(!g_scanHeld) return;
+	if(!g_scanHeld || !canAnswerInInterrupt()) return;
 	g_heldFrames++;
 	Ar6kAp ap;
 	const bool gaveUp = g_shared.offline != 0 && g_shared.netWanted == 0;
@@ -954,8 +961,7 @@ static void deliver(void)
 		return;
 	}
 
-	// Is somebody using the buffer or the FIFO? Try again next time.
-	if(g_mutex == NULL || g_mutex[2] != 0 || (*g_busy & BIT(0)) || (REG_IPC_FIFO_CNT & BIT(1))) return;
+	if(!canAnswerInInterrupt()) return;
 	const GnWord wm = get32(g_bufferPtr);
 	if(!isMainRam(wm)) return;
 	const GnWord cbAddr = get32((const u8*)GN_PTR(wm) + 8);

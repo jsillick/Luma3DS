@@ -193,7 +193,10 @@ int main(void)
 	g_shared.offline = 0; // Connecting.
 	for(u32 i = 0; i < 100; i++) checkHeldScan();
 	CHECK(numResults == 0);
-	g_apValid = true; checkHeldScan(); // Connected: found.
+	g_apValid = true;
+	mutex[2] = 1; checkHeldScan(); CHECK(numResults == 0); mutex[2] = 0; // The game's answer buffer is in use: later.
+	busy = 1; checkHeldScan(); CHECK(numResults == 0); busy = 0;
+	checkHeldScan(); // Connected: found.
 	CHECK(numResults == 1 && r16(results[0] + 8) == WM_STATECODE_PARENT_FOUND && r16(STATUS + WMST_state) == WM_STATE_SCAN);
 	checkHeldScan(); CHECK(numResults == 1); // Only once.
 	numResults = 0; hEndScan(MSG); CHECK(numResults == 1 && r16(STATUS + WMST_state) == WM_STATE_IDLE);
