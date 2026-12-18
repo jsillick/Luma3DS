@@ -15,6 +15,9 @@ SECTIONS
     __data_end__ = .;
     .bss (NOLOAD) : ALIGN(8) { *(.bss*) *(COMMON) . = ALIGN(8); }
     __run_end__ = .;
+    /* nds-bootstrap's cache starts there (dev_CACHE_ADRESS_START_TWLSDK_SMALL). Beyond it, the variables overwrite it
+       and the core doesn't start (seen with a debug build). */
+    ASSERT(__run_end__ <= 0x0DFE0000, "The core is too big: it must end before 0x0DFE0000 for nds-bootstrap")
 
     /DISCARD/ : { *(.ARM.exidx*) *(.ARM.extab*) *(.comment) }
 }
