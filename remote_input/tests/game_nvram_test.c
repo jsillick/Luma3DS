@@ -202,9 +202,27 @@ int main(int argc, char **argv)
 	CHECK(memcmp(flash + DS + 0x100, view + 0x100, 0x200) == 0);
 	hookRead(DS, 0x100, buf); CHECK(memcmp(buf, page, 0x100) == 0 && g_stats.userIdWrites == 1);
 
+	// The game sets DNS servers for connection 1 (Wiimmfi and the like): kept in the real slot, shown after a restart.
+	memcpy(page, buf, 0x100);
+	static const u8 dns[8] = {164, 132, 44, 106, 8, 8, 8, 8};
+	memcpy(page + 0xC8, dns, 8); setCrc(page);
+	hookWrite(DS, 0x100, page);
+	CHECK(flashWrites == 2 && memcmp(flash + DS + 0xC8, dns, 8) == 0 && crcOk(flash + DS));
+	CHECK(memcmp(flash + DS + 0x40, view + 0x40, 0x20) == 0); // Its real network stays.
+	hookWrite(DS, 0x100, page); CHECK(flashWrites == 2); // Unchanged: no write.
+	gameNvramLoad(flashRead);
+	hookRead(DS, 0x300, buf);
+	CHECK(memcmp(buf + 0xC8, dns, 8) == 0 && memcmp(buf + AP_SSID, "Home\0", 5) == 0 && crcOk(buf));
+	CHECK(memcmp(buf + AP_UID_START, "NEW-USER-ID-01", 14) == 0);
+	CHECK(allBytes(buf + 0x200 + 0xC8, 8, 0)); // Not for the others.
+	// Back to automatic: System Settings' DNS again.
+	memcpy(page, buf, 0x100); memset(page + 0xC8, 0, 8); setCrc(page);
+	hookWrite(DS, 0x100, page);
+	CHECK(flashWrites == 3 && allBytes(flash + DS + 0xC8, 8, 0));
+
 	// Writes elsewhere go through.
 	static u8 other[0x10] = {1, 2, 3};
-	hookWrite(0x1000, 0x10, other); CHECK(flashWrites == 2 && memcmp(flash + 0x1000, other, 0x10) == 0);
+	hookWrite(0x1000, 0x10, other); CHECK(flashWrites == 4 && memcmp(flash + 0x1000, other, 0x10) == 0);
 
 	// Three networks, the second broken: it stays empty in the game, the others keep their places.
 	makeFlash();
