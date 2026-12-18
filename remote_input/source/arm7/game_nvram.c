@@ -73,7 +73,7 @@ static u32 g_trampoline[F_COUNT][6];
 static u32 *g_entry[F_COUNT];
 static GameNvramStats g_stats;
 
-// The virtual view. Static, not on the stack: The hooks run in the game's SPI thread, which has a stack of 512 bytes.
+// The virtual view. Static, not on the stack, which is small (see game_nvram_stack.s).
 static struct
 {
 	bool loaded, virtualize;
@@ -246,6 +246,16 @@ static void emptyPage(u8 *const out, const u8 *const real)
 	setCrc(out);
 }
 
+// A DS slot for the same network as one of System Settings, for example after the user typed it into the game's
+// settings before. Shown once.
+static bool isShown(const u8 *const ds, const u32 num)
+{
+	const u32 len = ssidLength(ds + AP_SSID);
+	for(u32 i = 0; i < num; i++)
+		if(ssidLength(g_view.page[i] + AP_SSID) == len && memcmp(g_view.page[i] + AP_SSID, ds + AP_SSID, len) == 0) return true;
+	return false;
+}
+
 void gameNvramLoad(const GameNvramRead read)
 {
 	g_view.loaded = true;
@@ -275,7 +285,7 @@ void gameNvramLoad(const GameNvramRead read)
 
 	for(u32 i = 0; i < NUM_SLOTS && num < NUM_SLOTS; i++)
 	{
-		if(!isDsSlot(g_real[i])) continue;
+		if(!isDsSlot(g_real[i]) || isShown(g_real[i], num)) continue;
 		makePage(g_view.page[num], g_real[i], false, num, g_real[num]);
 		num++;
 	}
@@ -345,27 +355,25 @@ static FlashFunc g_testFuncs[F_COUNT];
 #define HOOK_ATTR    static
 #endif
 
-static void origRead(const u32 addr, const u32 size, u8 *const buf)
+// The real DS slots as read by gameNvramCheck(), for merging the WFC user ID. Anything else isn't needed.
+static void readReal(const u32 addr, const u32 size, u8 *const buf)
 {
-	ORIG(F_READ)(addr, size, buf);
+	const u32 start = g_view.dsBase;
+	if(addr >= start && addr + size <= start + sizeof(g_real)) memcpy(buf, &g_real[0][0] + (addr - start), size);
+	else memset(buf, 0xFF, size);
 }
 
-static void load(void)
-{
-	if(!g_view.loaded) gameNvramLoad(origRead);
-}
-
+// No flash access of our own here: More than the game's own one in its SPI thread froze Platinum on the console (the
+// next read of the game never finished). The view is made before the functions are changed, see gameNvramCheck().
 HOOK_ATTR void hookRead(const u32 addr, const u32 size, u8 *const buf)
 {
 	ORIG(F_READ)(addr, size, buf);
-	load();
 	gameNvramPatchRead(addr, buf, size);
 }
 
 HOOK_ATTR void hookFastRead(const u32 addr, const u32 size, u8 *const buf)
 {
 	ORIG(F_FAST_READ)(addr, size, buf);
-	load();
 	gameNvramPatchRead(addr, buf, size);
 }
 
@@ -374,15 +382,15 @@ HOOK_ATTR void hookFastRead(const u32 addr, const u32 size, u8 *const buf)
 static void write(const u32 index, const u32 addr, const u32 size, u8 *const data)
 {
 	static u8 merged[PAGE_SIZE];
-	load();
 	u32 pageAddr = 0;
-	switch(gameNvramFilterWrite(origRead, addr, data, size, merged, &pageAddr))
+	switch(gameNvramFilterWrite(readReal, addr, data, size, merged, &pageAddr))
 	{
 		case GAME_NVRAM_PASS:
 			ORIG(index)(addr, size, data);
 			break;
 		case GAME_NVRAM_MERGED:
 			ORIG(g_entry[F_WRITE] != NULL ? F_WRITE : index)(pageAddr, PAGE_SIZE, merged);
+			memcpy(g_real[(pageAddr - g_view.dsBase) / PAGE_SIZE], merged, PAGE_SIZE);
 			break;
 		default: // Only the view changes.
 			break;
@@ -404,10 +412,19 @@ HOOK_ATTR void hookProgram(const u32 addr, const u32 size, u8 *const data)
 // ---------------------------------------------------------------------------------------------------------------------
 
 #ifndef GN_TEST
+// In game_nvram_stack.s: they call the hooks above on our own stack.
+void gameNvramEntryRead(u32 addr, u32 size, u8 *buf);
+void gameNvramEntryFastRead(u32 addr, u32 size, u8 *buf);
+void gameNvramEntryWrite(u32 addr, u32 size, u8 *buf);
+void gameNvramEntryProgram(u32 addr, u32 size, u8 *buf);
+u32 g_gameNvramGameSp;
+u8 g_gameNvramStack[GAME_NVRAM_STACK_SIZE] __attribute__((aligned(8)));
+
 static GnWord hookFor(const u32 index)
 {
-	static const FlashFunc hooks[F_COUNT] = {hookRead, hookFastRead, hookWrite, hookProgram};
-	return GN_ADDR(hooks[index]);
+	static const FlashFunc entries[F_COUNT] = {gameNvramEntryRead, gameNvramEntryFastRead, gameNvramEntryWrite,
+	                                           gameNvramEntryProgram};
+	return GN_ADDR(entries[index]);
 }
 
 static void findRange(GnWord *const start, GnWord *const end)
@@ -474,21 +491,55 @@ static void scan(void)
 	}
 }
 
+// Our own flash access, in the interrupt handler of the host. Only while the game's SPI thread isn't in the middle of
+// a transfer (chip select held or busy), and SPICNT is put back, like loadNetworks() in host.c.
+#define REG_SPICNT   (*(vu16*)0x040001C0)
+#define REG_SPIDATA  (*(vu16*)0x040001C2)
+#define SPI_BUSY     BIT(7)
+#define SPI_HOLD     BIT(11)
+
+static u8 spi(const u8 val)
+{
+	REG_SPIDATA = val;
+	while(REG_SPICNT & SPI_BUSY);
+	return REG_SPIDATA;
+}
+
+static void spiRead(const u32 addr, const u32 size, u8 *buf)
+{
+	REG_SPICNT = BIT(15) | SPI_HOLD | BIT(8); // Enable, hold chip select, firmware chip, 4 MHz.
+	spi(CMD_READ);
+	spi(addr>>16);
+	spi(addr>>8);
+	spi(addr);
+	for(u32 i = 0; i + 1 < size; i++) buf[i] = spi(0);
+	REG_SPICNT = BIT(15) | BIT(8);
+	buf[size - 1] = spi(0);
+}
+
 void gameNvramCheck(const bool haveNetworks)
 {
 	if(!haveNetworks) return;
+	if(!g_view.loaded)
+	{
+		const u16 cnt = REG_SPICNT;
+		if(cnt & (SPI_BUSY | SPI_HOLD)) return;
+		gameNvramLoad(spiRead);
+		REG_SPICNT = cnt;
+		return;
+	}
+	if(!g_view.virtualize) return; // Nothing to show.
 	if(!g_done)
 	{
 		scan();
 		return;
 	}
-	// After a soft reset the original code is back, and the game reads the settings again.
+	// After a soft reset the original code is back. The view stays: Only the WFC user ID was really written.
 	for(u32 i = 0; i < F_COUNT; i++)
 	{
 		u32 *const code = g_entry[i];
 		if(code == NULL || code[0] == LDR_R12) continue;
 		if(!gameNvramMakeTrampoline(g_trampoline[i], code)) continue;
-		g_view.loaded = false;
 		patch(i, code, hookFor(i));
 	}
 }

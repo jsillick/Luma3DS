@@ -26,7 +26,8 @@ static u32 regIme = 1;
 #define TWL    (USER - 0xA00u)
 static u8 flash[0x20000];
 static u32 flashWrites;
-static void flashRead(u32 addr, u32 size, u8 *buf) { memcpy(buf, flash + addr, size); }
+static u32 flashReads;
+static void flashRead(u32 addr, u32 size, u8 *buf) { memcpy(buf, flash + addr, size); flashReads++; }
 static void flashWrite(u32 addr, u32 size, u8 *buf) { memcpy(flash + addr, buf, size); flashWrites++; }
 
 static void dsSlot(u32 i, const char *ssid, u8 wepMode, const char *uid)
@@ -152,6 +153,7 @@ int main(int argc, char **argv)
 	dsSlot(1, "OldDS", 1, "UID-OF-SLOT-2!");
 	memcpy(view, flash + DS, 0x300);
 	static u8 buf[0x300];
+	gameNvramLoad(flashRead); // By gameNvramCheck() before the functions are changed.
 	hookRead(DS, 0x300, buf); CHECK(memcmp(buf, view, 0x300) == 0 && !g_view.virtualize);
 	hookWrite(DS + 0x100, 0x100, view + 0x100); CHECK(flashWrites == 1);
 
@@ -162,8 +164,11 @@ int main(int argc, char **argv)
 	twlSlot(0, "Home", 7);
 	twlSlot(2, "Cafe", 0);
 	memcpy(view, flash + DS, 0x300);
+	gameNvramLoad(flashRead);
+	const u32 loadReads = flashReads;
 	hookRead(DS, 0x300, buf);
 	CHECK(g_view.virtualize && g_stats.networks == 2 && g_stats.reads == 1);
+	CHECK(flashReads == loadReads + 1); // Only the game's own read.
 	const u8 *p = buf;
 	CHECK(crcOk(p) && memcmp(p + AP_SSID, "Home\0", 5) == 0 && p[AP_STATUS] == 0 && p[AP_WEP_MODE] == 0);
 	CHECK(p[AP_CONFIGURED] == 1 && allBytes(p, 0x40, 0) && allBytes(p + AP_WEP_KEYS, 0x40, 0));
@@ -207,12 +212,24 @@ int main(int argc, char **argv)
 	dsSlot(0, "OldDS", 0, "UID-OF-SLOT-1!");
 	twlSlot(0, "A", 7); twlSlot(1, "B", 5); twlSlot(2, "C", 4);
 	flash[TWL + 0x200 + 0x150] ^= 1; // Bad CRC of the second part.
+	gameNvramLoad(flashRead);
 	hookRead(DS, 0x300, buf);
 	CHECK(g_stats.networks == 2 && memcmp(buf + AP_SSID, "A", 2) == 0 && memcmp(buf + 0x100 + AP_SSID, "C", 2) == 0);
 	CHECK(memcmp(buf + 0x200 + AP_SSID, "OldDS", 6) == 0);
 
+	// A DS slot for a network of System Settings is shown once.
+	makeFlash();
+	dsSlot(0, "Home", 0, "UID-OF-SLOT-1!");
+	dsSlot(1, "OldDS", 0, "UID-OF-SLOT-2!");
+	twlSlot(0, "Home", 7);
+	gameNvramLoad(flashRead);
+	hookRead(DS, 0x300, buf);
+	CHECK(g_stats.networks == 1 && memcmp(buf + AP_SSID, "Home", 5) == 0 && memcmp(buf + 0x100 + AP_SSID, "OldDS", 6) == 0);
+	CHECK(buf[0x200 + AP_STATUS] == 0xFF);
+
 	// A flash that doesn't look like the one of a DSi or 3DS.
 	makeFlash(); flash[0x20] = 0; flash[0x21] = 0; twlSlot(0, "A", 7);
+	gameNvramLoad(flashRead);
 	hookRead(DS, 0x100, buf); CHECK(!g_view.virtualize);
 
 	int games = 0;

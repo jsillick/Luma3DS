@@ -20,7 +20,7 @@ LIBS	:=	-lc -lgcc
 
 WIFI	:=	$(addprefix source/wifi/,ar6k_boot.c ar6k_htc.c ar6k_sdio.c ar6k_wmi.c input_redirection.c net.c wifi.c wpa.c \
 			wpa_crypto.c)
-GAME_NET	:=	source/wifi/game_net.c source/arm7/game_wm.c source/arm7/game_nvram.c
+GAME_NET	:=	source/wifi/game_net.c source/arm7/game_wm.c source/arm7/game_nvram.c source/arm7/game_nvram_stack.s
 
 # In the extra RAM that only the 3DS has. The address can't be changed later
 ADDRESS		:=	0x0DFCC000

@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+// Our own stack for the functions in front of the game's flash functions, see game_nvram_stack.s.
+#define GAME_NVRAM_STACK_SIZE (1024)
+
+#ifndef __ASSEMBLER__
 #include "types.h"
 
 #ifdef __cplusplus
@@ -50,3 +54,4 @@ u32 gameNvramFilterWrite(const GameNvramRead read, const u32 addr, const u8 *con
 #ifdef __cplusplus
 }
 #endif
+#endif // __ASSEMBLER__
