@@ -205,6 +205,13 @@ static GnWord g_vramPos;
 static u8 *g_status;   // WMStatus of the game.
 static u8 *g_wm7buf;   // WMArm7Buf.
 static bool g_scanned; // We answered the last scan, so the end of it is ours too.
+// The first scan of Nintendo WFC while we are offline (see DsrShared.offline) is answered once we are connected, so the
+// game doesn't give up during the ~10 seconds that takes. A copy, the game may reuse its request.
+#define HELD_SCAN_SIZE   (0x40u)
+#define HELD_SCAN_FRAMES (30u * 60u)
+static u8 g_heldScan[HELD_SCAN_SIZE];
+static bool g_scanHeld;
+static u32 g_heldFrames;
 static bool g_connected;
 
 static GetBufferFunc g_getBuffer;
@@ -394,6 +401,7 @@ static void hEnd(void *const msg)
 {
 	stat(GN_STAT_REQUESTS, 1);
 	g_shared.netWanted = 0;
+	g_scanHeld = false;
 	endConnection();
 	callOrig(WM_APIID_END, msg);
 }
@@ -402,6 +410,7 @@ static void hPowerOff(void *const msg)
 {
 	stat(GN_STAT_REQUESTS, 1);
 	g_shared.netWanted = 0;
+	g_scanHeld = false;
 	endConnection();
 	callOrig(WM_APIID_POWER_OFF, msg);
 }
@@ -423,9 +432,28 @@ static void writeBssDesc(u8 *const d, const Ar6kAp *const ap, const u32 ssidSize
 }
 
 // Nintendo WFC searches one channel after the other. Our network is the only one it finds, on its channel.
+static void answerScan(void *const msg, const bool held);
+
 static void hStartScanEx(void *const msg)
 {
 	stat(GN_STAT_REQUESTS, 1);
+	answerScan(msg, false);
+}
+
+// Answers a held scan when we are connected, or with nothing found when connecting failed or takes too long.
+static void checkHeldScan(void)
+{
+	if(!g_scanHeld) return;
+	g_heldFrames++;
+	Ar6kAp ap;
+	const bool gaveUp = g_shared.offline != 0 && g_shared.netWanted == 0;
+	if(!wifiGetAp(&ap) && !gaveUp && g_heldFrames < HELD_SCAN_FRAMES) return;
+	g_scanHeld = false;
+	answerScan(g_heldScan, true);
+}
+
+static void answerScan(void *const msg, const bool held)
+{
 	Ar6kAp ap;
 	if(!ready())
 	{
@@ -436,11 +464,18 @@ static void hStartScanEx(void *const msg)
 	if(!connected)
 	{
 		// Only Nintendo WFC scans like this, so connect now if we only do that (see DsrShared.offline).
-		g_shared.netWanted = 1;
+		if(!held) g_shared.netWanted = 1;
 		// Until then the radio of the DS still belongs to the game, so the original would really scan.
-		if(g_shared.offline == 0)
+		if(!held && g_shared.offline == 0)
 		{
 			callOrig(WM_APIID_START_SCAN_EX, msg);
+			return;
+		}
+		if(!held)
+		{
+			memcpy(g_heldScan, msg, HELD_SCAN_SIZE);
+			g_heldFrames = 0;
+			g_scanHeld = true;
 			return;
 		}
 	}
@@ -967,6 +1002,10 @@ void gameNetCheck(void)
 	useTable(g_ramTable);
 	checkVram();
 #endif
-	if(g_status != NULL) deliver();
+	if(g_status != NULL)
+	{
+		checkHeldScan();
+		deliver();
+	}
 	updateStats();
 }

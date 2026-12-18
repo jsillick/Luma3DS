@@ -183,17 +183,43 @@ int main(void)
 	put16(STATUS + WMST_state, WM_STATE_IDLE); msgWords(WM_APIID_START_CONNECT, (u32)GN_ADDR(SCANBUF), 0, 0, 0);
 	hStartConnect(MSG); CHECK(gameNetEnabled()); hReset(MSG); CHECK(!gameNetEnabled() && origCalls[WM_APIID_RESET] == 2);
 
-	// Modern Wi-Fi only: While offline, a scan asks for the connection and finds nobody, without the radio of the DS.
+	// Modern Wi-Fi only: While offline, a scan asks for the connection and waits for it, without the radio of the DS.
 	CHECK(g_shared.netWanted == 1); // From the scan while not connected above.
 	hEnd(MSG); CHECK(g_shared.netWanted == 0 && origCalls[WM_APIID_END] == 1);
 	g_apValid = false; g_shared.offline = 1; put16(STATUS + WMST_state, WM_STATE_IDLE);
 	const u32 origScans = origCalls[WM_APIID_START_SCAN_EX];
-	scanEx(1<<5, "Home"); CHECK(origCalls[WM_APIID_START_SCAN_EX] == origScans && g_shared.netWanted == 1);
-	CHECK(numResults == 1 && r16(results[0] + 2) == WM_ERRCODE_SUCCESS && r16(results[0] + 8) == WM_STATECODE_PARENT_NOT_FOUND);
-	CHECK(r16(results[0] + 14) == 0 && r16(STATUS + WMST_state) == WM_STATE_SCAN);
+	scanEx(1<<5, "Home"); CHECK(origCalls[WM_APIID_START_SCAN_EX] == origScans && g_shared.netWanted == 1 && numResults == 0);
+	memset(MSG, 0, 0x80); // The game may reuse its request.
+	g_shared.offline = 0; // Connecting.
+	for(u32 i = 0; i < 100; i++) checkHeldScan();
+	CHECK(numResults == 0);
+	g_apValid = true; checkHeldScan(); // Connected: found.
+	CHECK(numResults == 1 && r16(results[0] + 8) == WM_STATECODE_PARENT_FOUND && r16(STATUS + WMST_state) == WM_STATE_SCAN);
+	checkHeldScan(); CHECK(numResults == 1); // Only once.
 	numResults = 0; hEndScan(MSG); CHECK(numResults == 1 && r16(STATUS + WMST_state) == WM_STATE_IDLE);
-	// Connected: found as usual. Ending with PowerOff works, too.
-	g_shared.offline = 0; g_apValid = true; scanEx(1<<5, "Home"); CHECK(r16(results[0] + 8) == WM_STATECODE_PARENT_FOUND);
+	hEnd(MSG); CHECK(g_shared.netWanted == 0);
+
+	// Connecting failed: nobody found, and no new try.
+	g_apValid = false; g_shared.offline = 1; put16(STATUS + WMST_state, WM_STATE_IDLE);
+	scanEx(1<<5, "Home"); CHECK(numResults == 0 && g_shared.netWanted == 1);
+	g_shared.offline = 0; checkHeldScan(); CHECK(numResults == 0);
+	g_shared.offline = 1; g_shared.netWanted = 0; checkHeldScan(); // giveUp() of the host.
+	CHECK(numResults == 1 && r16(results[0] + 2) == WM_ERRCODE_SUCCESS && r16(results[0] + 8) == WM_STATECODE_PARENT_NOT_FOUND);
+	CHECK(r16(results[0] + 14) == 0 && g_shared.netWanted == 0 && origCalls[WM_APIID_START_SCAN_EX] == origScans);
+	numResults = 0; hEndScan(MSG); CHECK(numResults == 1 && r16(STATUS + WMST_state) == WM_STATE_IDLE);
+
+	// Taking too long: nobody found.
+	put16(STATUS + WMST_state, WM_STATE_IDLE); scanEx(1<<5, "Home"); g_shared.offline = 0;
+	for(u32 i = 0; i < HELD_SCAN_FRAMES - 1; i++) checkHeldScan();
+	CHECK(numResults == 0); checkHeldScan(); CHECK(numResults == 1 && r16(results[0] + 8) == WM_STATECODE_PARENT_NOT_FOUND);
+	hEndScan(MSG);
+	// The game ends before: nothing is answered.
+	g_shared.offline = 1; put16(STATUS + WMST_state, WM_STATE_IDLE); scanEx(1<<5, "Home"); hPowerOff(MSG);
+	numResults = 0; g_apValid = true; checkHeldScan(); CHECK(numResults == 0 && g_shared.netWanted == 0);
+
+	// Connected: found as usual.
+	g_shared.offline = 0; g_apValid = true; put16(STATUS + WMST_state, WM_STATE_IDLE);
+	scanEx(1<<5, "Home"); CHECK(r16(results[0] + 8) == WM_STATECODE_PARENT_FOUND);
 	hEndScan(MSG); hPowerOff(MSG); CHECK(g_shared.netWanted == 0);
 
 	printf("OK\n");
