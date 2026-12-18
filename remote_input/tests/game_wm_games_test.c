@@ -95,6 +95,7 @@ static void resetState(void)
 	g_bufferPtr = NULL;
 	g_mutex = NULL;
 	g_shared.net[GN_STAT_FLAGS] = 0;
+	g_stShift = 99;
 }
 
 // Returns false if the game has no table in VRAM (not one of the games with this wireless library).
@@ -131,8 +132,10 @@ static bool checkGame(const char *const name, const u8 *const bin, const u32 siz
 	CHECK((g_shared.net[GN_STAT_FLAGS] & (GN_FLAG_FUNCS | GN_FLAG_REPORTS)) == (GN_FLAG_FUNCS | GN_FLAG_REPORTS));
 	CHECK(((GnWord)GN_ADDR(g_getBuffer) & 3) == 0 && ((GnWord)GN_ADDR(g_returnResult) & 1) == 0);
 	CHECK((GN_ADDR(g_busy) & 0xFF7FFFFF) == 0x027FFF96);
-	printf("%s: table %08X, Disable %08X, buffer %08X, answer %08X\n", name, table,
-	       (u32)g_orig[WM_APIID_DISABLE], (u32)GN_ADDR(g_getBuffer), (u32)GN_ADDR(g_returnResult));
+	// Mario Kart DS has the older WMStatus (see STP()).
+	CHECK(g_stShift == (strncmp(name, "MK_", 3) == 0 ? 4u : 0u));
+	printf("%s: table %08X, Disable %08X, buffer %08X, answer %08X, status shift %u\n", name, table,
+	       (u32)g_orig[WM_APIID_DISABLE], (u32)GN_ADDR(g_getBuffer), (u32)GN_ADDR(g_returnResult), g_stShift);
 	return true;
 }
 
