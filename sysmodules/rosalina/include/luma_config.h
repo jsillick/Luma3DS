@@ -61,6 +61,7 @@ enum multiOptions
 #define MCUCFG_FLAGS_AUDIO_ROUTING_MASK             (3u << MCUCFG_FLAGS_AUDIO_ROUTING_SHIFT)
 #define MCUCFG_FLAG_TEMPERATURE_IN_FAHRENHEIT       BIT(4)
 #define MCUCFG_FLAG_INPUT_REDIRECTION               BIT(5) // Set on start: was running before a GBA or DS(i) game. Bit 6 is used by arm9
+#define MCUCFG_FLAG_DS_MODERN_WIFI                  BIT(7) // Nintendo WFC of DS games over WPA2. Always on in DS games while InputRedirection runs
 
 typedef enum AudioRouting
 {

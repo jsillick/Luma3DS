@@ -62,7 +62,7 @@ target_compile_definitions(arm11_test PRIVATE __ARM11__)
 set(HOST_C "${ROOT}/source/arm7/host.c")
 extract(host.inc "${HOST_C}" --defines "(?!REG_)[A-Z_]+ *(\\(|BIT\\()")
 extract(host2.inc "${HOST_C}" "static void callCore" "static void checkHomePower" "static void openMenu" "static void lostConnection"
-	"static void updateMenuStatus" "static void connect" "static uint32_t menuFrame")
+	"static void updateMenuStatus" "static void giveUp" "static void connect" "static uint32_t menuFrame")
 add_test_program(host_test host_test.c "${INC}/host.inc" "${INC}/host2.inc")
 
 # Nintendo WFC of DS games next to remote input.

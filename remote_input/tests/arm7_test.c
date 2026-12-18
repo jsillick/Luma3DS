@@ -134,8 +134,17 @@ int main(int argc, char **argv)
 	g_startError = 0; CHECK(secondsToNextTry() == 5); frames(1); CHECK(g_budget == URGENT_LINES);
 	connectNow(); CHECK(g_budget == 20); // What the host wants.
 
+	// Modern Wi-Fi only: Offline between the game's sessions of Nintendo WFC, without touching the chip. Not a failure.
+	u32 stops = g_stops, starts0 = g_starts, failures = g_shared.failures;
+	g_shared.offline = 1; frames(2); CHECK(g_stops == stops + 1 && !g_shared.connected);
+	frames(10000); CHECK(g_starts == starts0 && g_shared.failures == failures && g_stops == stops + 1);
+	g_shared.offline = 0; CHECK(secondsToNextTry() == 0); connectNow();
+	// Also before the first connection.
+	g_shared.offline = 1; frames(2); stops = g_stops; starts0 = g_starts; frames(600); CHECK(g_starts == starts0);
+	g_shared.offline = 0; connectNow(); CHECK(g_shared.failures == failures);
+
 	// Never again after the host has asked to stop.
-	g_shared.stop = 1; frames(2); CHECK(g_shared.stopped && g_stops == 1 && !g_shared.connected);
+	stops = g_stops; g_shared.stop = 1; frames(2); CHECK(g_shared.stopped && g_stops == stops + 1 && !g_shared.connected);
 	const u32 starts = g_starts; frames(10000); CHECK(g_starts == starts);
 	printf("ARM7 reconnect test OK\n");
 	return 0;

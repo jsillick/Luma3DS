@@ -77,7 +77,8 @@ static void leaveCriticalSection(const int old)
 #include "ds_remote_touch.h"
 #pragma GCC diagnostic pop
 
-enum { WAITING, CONNECTING, RUNNING, OFF };
+// IDLE: Modern Wi-Fi only, waiting until the game uses Nintendo WFC. The core stays offline then.
+enum { WAITING, CONNECTING, RUNNING, OFF, IDLE };
 
 typedef struct
 {
@@ -100,7 +101,12 @@ struct
 } g_hostStatus = {.magic = 0x54534844}; // "DHST"
 const u32 g_hostStatusSize = sizeof(g_hostStatus);
 
+extern DslInfo g_info; // launcher.c, filled in by Luma3DS.
+
 static DsrHostConfig g_config;
+static bool g_input = true;     // Remote input. Otherwise only modern Wi-Fi, see DSL_FEATURE_*.
+static bool g_wlPatched = false;
+static u32 g_startFailures;     // Value of g_shared.failures when this session of Nintendo WFC started.
 static bool g_worked = false;
 static bool g_dsMemory = false; // Started by launcher.c.
 static volatile bool g_coreRuns = false;
@@ -356,7 +362,7 @@ static void checkHomePower(const bool inMenu, const u32 menuFrames)
 		setPowerOff(false); // Still running.
 		g_powerFrame = 0;
 	}
-	if(g_hostStatus.state != RUNNING) return;
+	if(g_hostStatus.state != RUNNING || !g_input) return;
 
 	if(g_shared.power != g_powerCount && g_powerFrame == 0) g_wantPower = true;
 	g_powerCount = g_shared.power;
@@ -417,6 +423,38 @@ static void updateMenuStatus(void)
 
 static void connect(void);
 
+// Remote input stops for good. Modern Wi-Fi only tries again the next time the game asks for Nintendo WFC: The game shows
+// its error in the meantime.
+static void giveUp(void)
+{
+	if(g_input)
+	{
+		g_hostStatus.state = OFF;
+		return;
+	}
+	g_shared.offline   = 1;
+	g_shared.netWanted = 0;
+	g_hostStatus.state = IDLE;
+}
+
+// Modern Wi-Fi only: The game has started Nintendo WFC (see game_wm.c). Before that the radio of the DS was left to it.
+static void startSession(void)
+{
+	addRandom();
+	if(!g_wlPatched)
+	{
+		// Before the core switches off the radio of the DS.
+		patchWireless();
+		patchRadioSwitch();
+		g_wlPatched = true;
+	}
+	g_worked = false;
+	g_startFailures = g_shared.failures;
+	g_hostStatus.connectFrames = 0;
+	g_shared.offline = 0;
+	g_hostStatus.state = CONNECTING;
+}
+
 // Called by the in-game menu once per frame because there are no interrupts.
 static uint32_t menuFrame(const uint32_t first)
 {
@@ -439,12 +477,12 @@ static uint32_t menuFrame(const uint32_t first)
 	checkHomePower(true, frames);
 	updateMenuStatus();
 
-	return (g_hostStatus.state == RUNNING ? g_shared.pressed & 0xFFF : 0);
+	return (g_hostStatus.state == RUNNING && g_input ? g_shared.pressed & 0xFFF : 0);
 }
 
 static u32 dsrTouched(void)
 {
-	return g_hostStatus.state == RUNNING ? g_shared.touch : 0;
+	return g_hostStatus.state == RUNNING && g_input ? g_shared.touch : 0;
 }
 
 static void updateStatus(void)
@@ -472,9 +510,9 @@ static void connect(void)
 	}
 	else if(g_worked)
 	{
-		if(g_shared.failures - g_lostFailures >= RECONNECT_TRIES) g_hostStatus.state = OFF;
+		if(g_shared.failures - g_lostFailures >= RECONNECT_TRIES) giveUp();
 	}
-	else if(++g_hostStatus.connectFrames >= CONNECT_FRAMES || g_shared.failures >= 2) g_hostStatus.state = OFF;
+	else if(++g_hostStatus.connectFrames >= CONNECT_FRAMES || g_shared.failures - g_startFailures >= 2) giveUp();
 }
 
 // Games in DSi mode use the Wi-Fi chip themselves for Nintendo WFC, without the function in ds_remote_wl.h. That fails
@@ -503,7 +541,7 @@ static void newVblank(void)
 		checkHomePower(false, 0);
 		return;
 	}
-	dsrKeysVBlank();
+	if(g_input) dsrKeysVBlank();
 	if(dsrKeysChanged)
 	{
 		// The card engine of nds-bootstrap flushes the caches of the ARM9 for this.
@@ -516,18 +554,36 @@ static void newVblank(void)
 		case WAITING:
 			if(dsrFrame < START_FRAME) break;
 			readRegs(&g_hostStatus.start);
+			if(!g_input)
+			{
+				// DSi-enhanced games in DSi mode have WPA2 themselves.
+				g_hostStatus.state = ((*g_config.valueBits & DSI_MODE) && (*(vu8*)0x02FFFE12 & BIT(1))) ? OFF : IDLE;
+				break;
+			}
 			addRandom();
 			// Before the core switches off the radio of the DS.
 			patchWireless();
 			patchRadioSwitch();
+			g_wlPatched = true;
 			patchTouch();
 			g_hostStatus.state = CONNECTING;
+			break;
+
+		case IDLE:
+			if(g_wlPatched)
+			{
+				dsrWlCheck();
+				checkRadioSwitch();
+			}
+			// Let the core disconnect after the game has ended Nintendo WFC.
+			if(g_shared.connected) runCore(VBLANK_LINES);
+			else if(g_shared.netWanted) startSession();
 			break;
 
 		case CONNECTING:
 			dsrWlCheck();
 			refuseWfc();
-			dsrTpCheck();
+			if(g_input) dsrTpCheck();
 			checkRadioSwitch();
 			connect();
 			break;
@@ -535,8 +591,14 @@ static void newVblank(void)
 		case RUNNING:
 			dsrWlCheck();
 			refuseWfc();
-			dsrTpCheck();
+			if(g_input) dsrTpCheck();
 			checkRadioSwitch();
+			if(!g_input && !g_shared.netWanted)
+			{
+				g_shared.offline = 1;
+				g_hostStatus.state = IDLE;
+				break;
+			}
 			if(dsrFrame - g_hostStatus.lastRun > 2)
 			{
 				runCore(VBLANK_LINES);
@@ -546,7 +608,7 @@ static void newVblank(void)
 			if(!g_shared.connected) lostConnection();
 			break;
 	}
-	if(g_hostStatus.state == RUNNING || g_hostStatus.state == CONNECTING) gameNetCheck();
+	if(g_hostStatus.state == RUNNING || g_hostStatus.state == CONNECTING || g_hostStatus.state == IDLE) gameNetCheck();
 	checkHomePower(false, 0);
 	openMenu();
 	updateStatus();
@@ -567,6 +629,7 @@ static void newKeys(u16 *const extKeys, const u16 value)
 		runCore(KEY_LINES);
 		gameNetCheck();
 	}
+	if(!g_input) return;
 	const u32 pressed = g_shared.pressed;
 	dsrKeys.everPressed |= pressed;
 	*(vu16*)((u32)extKeys - 0x30) &= ~(pressed & 0x3FF);
@@ -637,6 +700,8 @@ void hostInit(DsrHostConfig *const config)
 {
 	g_config = *config;
 	valueBits = config->sdk5 ? isSdk5 : 0;
+	g_input = (g_info.features & DSL_FEATURE_INPUT) != 0 || (g_info.features & DSL_FEATURE_WIFI) == 0;
+	if(!g_input) g_shared.offline = 1; // Before the core runs for the first time.
 	g_game.arm9destination = config->arm9;
 
 	readRegs(&g_hostStatus.boot);

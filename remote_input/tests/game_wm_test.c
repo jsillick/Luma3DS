@@ -183,6 +183,19 @@ int main(void)
 	put16(STATUS + WMST_state, WM_STATE_IDLE); msgWords(WM_APIID_START_CONNECT, (u32)GN_ADDR(SCANBUF), 0, 0, 0);
 	hStartConnect(MSG); CHECK(gameNetEnabled()); hReset(MSG); CHECK(!gameNetEnabled() && origCalls[WM_APIID_RESET] == 2);
 
+	// Modern Wi-Fi only: While offline, a scan asks for the connection and finds nobody, without the radio of the DS.
+	CHECK(g_shared.netWanted == 1); // From the scan while not connected above.
+	hEnd(MSG); CHECK(g_shared.netWanted == 0 && origCalls[WM_APIID_END] == 1);
+	g_apValid = false; g_shared.offline = 1; put16(STATUS + WMST_state, WM_STATE_IDLE);
+	const u32 origScans = origCalls[WM_APIID_START_SCAN_EX];
+	scanEx(1<<5, "Home"); CHECK(origCalls[WM_APIID_START_SCAN_EX] == origScans && g_shared.netWanted == 1);
+	CHECK(numResults == 1 && r16(results[0] + 2) == WM_ERRCODE_SUCCESS && r16(results[0] + 8) == WM_STATECODE_PARENT_NOT_FOUND);
+	CHECK(r16(results[0] + 14) == 0 && r16(STATUS + WMST_state) == WM_STATE_SCAN);
+	numResults = 0; hEndScan(MSG); CHECK(numResults == 1 && r16(STATUS + WMST_state) == WM_STATE_IDLE);
+	// Connected: found as usual. Ending with PowerOff works, too.
+	g_shared.offline = 0; g_apValid = true; scanEx(1<<5, "Home"); CHECK(r16(results[0] + 8) == WM_STATECODE_PARENT_FOUND);
+	hEndScan(MSG); hPowerOff(MSG); CHECK(g_shared.netWanted == 0);
+
 	printf("OK\n");
 	return 0;
 }

@@ -51,6 +51,7 @@
 #define MCUCFG_FLAG_TEMPERATURE_IN_FAHRENHEIT       (1u << 4)
 #define MCUCFG_FLAG_INPUT_REDIRECTION               (1u << 5) // Running in Rosalina, see updateInputRedirectionFlags
 #define MCUCFG_FLAG_INPUT_REDIRECTION_LGY           (1u << 6) // The last launched FIRM was TWL_FIRM or AGB_FIRM with the above set
+#define MCUCFG_FLAG_DS_MODERN_WIFI                  (1u << 7) // Nintendo WFC of DS games over the 3DS Wi-Fi chip, see twl_remote_input.c
 
 #define MCUCFG_UNSET_PERCENTAGE_OVERRIDE            0xFF // disabled and not set
 

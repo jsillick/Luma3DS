@@ -9,9 +9,10 @@ DsrShared g_shared;
 static u32 dsrFrame = 1000, vbits, timer, shared[16], left, runs;
 static DsrMenu menu;
 static struct { const volatile uint32_t *valueBits; volatile uint32_t *saveTimer; DsrMenu *menu; } g_config = {&vbits, &timer, &menu};
-enum { WAITING, CONNECTING, RUNNING, OFF };
+enum { WAITING, CONNECTING, RUNNING, OFF, IDLE };
 static struct { u32 state, lastRun, connectFrames; } g_hostStatus;
-static bool g_worked, off, busy;
+static bool g_worked, off, busy, g_input = true;
+static u32 g_startFailures;
 static u32 g_lostFailures, g_homeCount, g_homeFrame, g_powerCount, g_powerFrame, g_menuFrame;
 static bool g_wantHome, g_wantPower;
 static u16 wifiIrq;
@@ -77,5 +78,18 @@ int main(void)
 	// Gives up after some tries.
 	g_worked = true; g_shared.connected = 0; menuFrame(0); g_shared.failures += RECONNECT_TRIES; menuFrame(0);
 	assert(g_hostStatus.state == OFF && menu.status[1] == 3<<24 && menuFrame(0) == 0);
+
+	// Modern Wi-Fi only: No buttons, HOME or POWER. Giving up only waits for the next time the game asks.
+	g_input = false; left = 0; vbits = 0;
+	g_hostStatus.state = RUNNING; g_shared.connected = 1; g_worked = true;
+	assert(menuFrame(0) == 0);
+	g_shared.home++; frame(); g_shared.home++; frame(); assert(left == 0);
+	g_shared.power++; frame(); frame(); assert(!off);
+	g_shared.connected = 0; g_shared.netWanted = 1; menuFrame(0); g_shared.failures += RECONNECT_TRIES; menuFrame(0);
+	assert(g_hostStatus.state == IDLE && g_shared.offline == 1 && g_shared.netWanted == 0);
+	// A new session that never connects: Two failures of this session, not of all of them.
+	g_hostStatus.state = CONNECTING; g_worked = false; g_shared.offline = 0; g_startFailures = g_shared.failures;
+	g_hostStatus.connectFrames = 0; menuFrame(0); assert(g_hostStatus.state == CONNECTING);
+	g_shared.failures += 2; menuFrame(0); assert(g_hostStatus.state == IDLE && g_shared.offline == 1);
 	puts("DSi mode menu test OK");
 }

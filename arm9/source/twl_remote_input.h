@@ -30,5 +30,7 @@
 
 // Adds our program for DS games (remote_input/) to the DS launcher inside of the decompressed TwlBg. The game starts normally
 // if the launcher is another version or if the firmware of the Wi-Fi chip can't be read.
-// enabled: InputRedirection was running in Rosalina when the game was launched. Otherwise nothing is added.
-void addTwlRemoteInput(u8 *code, u32 codeSize, bool enabled);
+// inputRedirection: InputRedirection was running in Rosalina when the game was launched. modernWifi: Nintendo WFC over
+// the Wi-Fi chip of the 3DS (Rosalina's miscellaneous options), always included in the first one. Nothing is added if
+// both are off.
+void addTwlRemoteInput(u8 *code, u32 codeSize, bool inputRedirection, bool modernWifi);

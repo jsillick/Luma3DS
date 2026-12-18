@@ -543,7 +543,8 @@ static void mergeSection0(FirmwareType firmType, u32 firmVersion, bool loadFromS
         {
             patchTwlBg(copyRes.codeDstAddr, copyRes.codeSize);
             addTwlRemoteInput(copyRes.codeDstAddr, copyRes.codeSize,
-                              (configData.mcuConfigFlags & MCUCFG_FLAG_INPUT_REDIRECTION) != 0);
+                              (configData.mcuConfigFlags & MCUCFG_FLAG_INPUT_REDIRECTION) != 0,
+                              (configData.mcuConfigFlags & MCUCFG_FLAG_DS_MODERN_WIFI) != 0);
         }
 
         if (isStockAgbBg)

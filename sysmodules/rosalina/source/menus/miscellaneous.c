@@ -75,6 +75,7 @@ Menu miscellaneousMenu = {
         { "Nullify user time offset", METHOD, .method = &MiscellaneousMenu_NullifyUserTimeOffset },
         { "Dump DSP firmware", METHOD, .method = &MiscellaneousMenu_DumpDspFirm },
         { "Show temperature in Fahrenheit", METHOD, .method = &MiscellaneousMenu_ToggleTemperatureUnit },
+        { "DS games: modern Wi-Fi (WPA2) [off]", METHOD, .method = &MiscellaneousMenu_ToggleDsModernWifi },
         {},
     }
 };
@@ -94,6 +95,53 @@ void MiscellaneousMenu_ToggleTemperatureUnit(void)
     // Stored in MCU, saved immediately
     LumaConfig_SetMcuConfigFlags(MCUCFG_FLAG_TEMPERATURE_IN_FAHRENHEIT, lumaMcuConfig.flags ^ MCUCFG_FLAG_TEMPERATURE_IN_FAHRENHEIT);
     MiscellaneousMenu_UpdateTemperatureUnitEntry();
+}
+
+void MiscellaneousMenu_UpdateDsModernWifiEntry(void)
+{
+    if (lumaMcuConfig.flags & MCUCFG_FLAG_DS_MODERN_WIFI)
+        miscellaneousMenu.items[7].title = "DS games: modern Wi-Fi (WPA2) [on] ";
+    else
+        miscellaneousMenu.items[7].title = "DS games: modern Wi-Fi (WPA2) [off]";
+}
+
+// Stored in the MCU like the temperature unit, so nothing is written to the SD card. Read by arm9 when a DS game starts.
+void MiscellaneousMenu_ToggleDsModernWifi(void)
+{
+    LumaConfig_SetMcuConfigFlags(MCUCFG_FLAG_DS_MODERN_WIFI, lumaMcuConfig.flags ^ MCUCFG_FLAG_DS_MODERN_WIFI);
+    MiscellaneousMenu_UpdateDsModernWifiEntry();
+
+    bool on = (lumaMcuConfig.flags & MCUCFG_FLAG_DS_MODERN_WIFI) != 0;
+    bool inputRedirection = (lumaMcuConfig.flags & MCUCFG_FLAG_INPUT_REDIRECTION) != 0;
+
+    Draw_Lock();
+    Draw_ClearFramebuffer();
+    Draw_FlushFramebuffer();
+    Draw_Unlock();
+
+    do
+    {
+        Draw_Lock();
+        Draw_DrawString(10, 10, COLOR_TITLE, "Miscellaneous options menu");
+        u32 posY = Draw_DrawString(10, 30, COLOR_WHITE, on ?
+            "Modern Wi-Fi for DS games is now on.\n\n"
+            "Nintendo WFC in DS games uses the Wi-Fi chip of\n"
+            "the 3DS and the networks of System Settings, so\n"
+            "WPA2 works. It connects only while the game is\n"
+            "online. Tested with WPA2 only, WPA is untested.\n"
+            "After the game has used Nintendo WFC, its local\n"
+            "wireless (for example the Union Room) finds\n"
+            "nobody until the game is restarted." :
+            "Modern Wi-Fi for DS games is now off.");
+        if(inputRedirection)
+            Draw_DrawString(10, posY + SPACING_Y, COLOR_WHITE,
+                "InputRedirection is running. It turns modern Wi-Fi\n"
+                "on in DS games anyway, because it needs the same\n"
+                "connection.");
+        Draw_FlushFramebuffer();
+        Draw_Unlock();
+    }
+    while(!(waitInput() & KEY_B) && !menuShouldExit);
 }
 
 static inline bool compareTids(u64 tidA, u64 tidB)

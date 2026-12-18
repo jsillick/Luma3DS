@@ -41,4 +41,6 @@ void MiscellaneousMenu_UpdateTimeDateNtp(void);
 void MiscellaneousMenu_NullifyUserTimeOffset(void);
 void MiscellaneousMenu_DumpDspFirm(void);
 void MiscellaneousMenu_UpdateTemperatureUnitEntry(void);
+void MiscellaneousMenu_UpdateDsModernWifiEntry(void);
+void MiscellaneousMenu_ToggleDsModernWifi(void);
 void MiscellaneousMenu_ToggleTemperatureUnit(void);

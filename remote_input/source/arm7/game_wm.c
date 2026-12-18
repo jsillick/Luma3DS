@@ -392,6 +392,7 @@ static void hReset(void *const msg)
 static void hEnd(void *const msg)
 {
 	stat(GN_STAT_REQUESTS, 1);
+	g_shared.netWanted = 0;
 	endConnection();
 	callOrig(WM_APIID_END, msg);
 }
@@ -399,6 +400,7 @@ static void hEnd(void *const msg)
 static void hPowerOff(void *const msg)
 {
 	stat(GN_STAT_REQUESTS, 1);
+	g_shared.netWanted = 0;
 	endConnection();
 	callOrig(WM_APIID_POWER_OFF, msg);
 }
@@ -424,12 +426,24 @@ static void hStartScanEx(void *const msg)
 {
 	stat(GN_STAT_REQUESTS, 1);
 	Ar6kAp ap;
-	if(!ready() || !wifiGetAp(&ap))
+	if(!ready())
 	{
 		callOrig(WM_APIID_START_SCAN_EX, msg);
 		return;
 	}
-	fixMac();
+	const bool connected = wifiGetAp(&ap);
+	if(!connected)
+	{
+		// Only Nintendo WFC scans like this, so connect now if we only do that (see DsrShared.offline).
+		g_shared.netWanted = 1;
+		// Until then the radio of the DS still belongs to the game, so the original would really scan.
+		if(g_shared.offline == 0)
+		{
+			callOrig(WM_APIID_START_SCAN_EX, msg);
+			return;
+		}
+	}
+	else fixMac();
 
 	const u8 *const req = (const u8*)msg;
 	const u32 state = ST16(WMST_state);
@@ -467,9 +481,9 @@ static void hStartScanEx(void *const msg)
 
 	static const u8 broadcast[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
 	const u8 *const bssid = req + SCANEX_bssid;
-	const u32 apSsidSize = strlen(ap.ssid);
-	const u32 channel = channelOf(&ap);
-	const bool found = channel >= 1 && channel <= 14 && (channels & BIT(channel - 1)) != 0 && apSsidSize > 0
+	const u32 apSsidSize = connected ? strlen(ap.ssid) : 0;
+	const u32 channel = connected ? channelOf(&ap) : 0;
+	const bool found = connected && channel >= 1 && channel <= 14 && (channels & BIT(channel - 1)) != 0 && apSsidSize > 0
 	                && (memcmp(bssid, broadcast, 6) == 0 || memcmp(bssid, ap.bssid, 6) == 0)
 	                && (matchSize == 0 || (apSsidSize >= matchSize && memcmp(ap.ssid, req + SCANEX_ssid, matchSize) == 0));
 

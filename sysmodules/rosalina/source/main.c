@@ -267,6 +267,7 @@ int main(void)
     LumaConfig_LoadMcuConfig();
     ScreenFiltersMenu_LoadConfig();
     MiscellaneousMenu_UpdateTemperatureUnitEntry();
+    MiscellaneousMenu_UpdateDsModernWifiEntry();
     MiscellaneousMenu_LoadInputRedirectionState();
 
     MyThread *menuThread = menuCreateThread();

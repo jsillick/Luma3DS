@@ -173,6 +173,15 @@ static void stopIfRequested(void)
 	while(true) coYield();
 }
 
+// Modern Wi-Fi without remote input: Only connected while the game uses Nintendo WFC (see DsrShared.offline). The chip
+// isn't touched before that, so the game's own wireless works as usual until then.
+static bool waitWhileOffline(void)
+{
+	if(g_shared.offline == 0) return false;
+	while(g_shared.offline != 0 && g_shared.stop == 0) coYield();
+	return true;
+}
+
 static bool isConfigured(void)
 {
 	for(u32 i = 0; i < DSR_MAX_NETWORKS; i++)
@@ -199,6 +208,11 @@ static void coMain(void)
 	while(true)
 	{
 		stopIfRequested();
+		if(waitWhileOffline())
+		{
+			retries = 0; // A new session of Nintendo WFC.
+			continue;
+		}
 		if(!isConfigured())
 		{
 			coYield();
@@ -219,14 +233,26 @@ static void coMain(void)
 
 			const u32 connected = getMs();
 			u32 last = connected;
+			bool offline = false;
 			while(res == 0)
 			{
 				coYield();
 				stopIfRequested();
+				if(g_shared.offline != 0)
+				{
+					wifiStop();
+					offline = true;
+					break;
+				}
 
 				const u32 now = getMs();
 				res = wifiUpdate(now - last);
 				last = now;
+			}
+			if(offline)
+			{
+				publish();
+				continue; // Not a failure, see waitWhileOffline().
 			}
 			if(last - connected >= STABLE_MS) retries = 0;
 			// The chip doesn't answer anymore. Most likely a soft reset: The game has set up the hardware again.

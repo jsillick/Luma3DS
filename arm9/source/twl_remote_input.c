@@ -100,9 +100,9 @@ static u8 *findLauncher(u8 *code, u32 codeSize)
     return memcmp(hash, launcherHash, sizeof(hash)) == 0 ? launcher : NULL;
 }
 
-void addTwlRemoteInput(u8 *code, u32 codeSize, bool enabled)
+void addTwlRemoteInput(u8 *code, u32 codeSize, bool inputRedirection, bool modernWifi)
 {
-    if(!enabled) return;
+    if(!inputRedirection && !modernWifi) return;
 
     u8 *launcher = findLauncher(code, codeSize);
     if(launcher == NULL) return;
@@ -131,6 +131,7 @@ void addTwlRemoteInput(u8 *code, u32 codeSize, bool enabled)
     // Not done by the program itself because it doesn't have the time, see launcher.s.
     header->info.coreSize = programSize;
     header->info.firmwareSize = 0;
+    header->info.features = inputRedirection ? DSL_FEATURE_INPUT | DSL_FEATURE_WIFI : DSL_FEATURE_WIFI;
     header->info.sum = dsrCalcSumAt(&header->core, (const u32 *)(program + programSize));
 
     const u32 bootOffset = header->info.boot - header->core.startAddr;
