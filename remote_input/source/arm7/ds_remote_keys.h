@@ -9,7 +9,7 @@
 #define DSR_KEYS_DISTANCE  8          // Words.
 #define DSR_KEYS_SIZE      0x300000   // Bytes to search. The code may have been compressed so the header doesn't help.
 #define DSR_KEYS_PER_FRAME 0x8000     // The first time.
-#define DSR_KEYS_AGAIN     0x2000     // Later, for overlays. All of it about every 6 seconds.
+#define DSR_KEYS_AGAIN     0x800      // Later, for overlays. All of it about every 26 seconds, to leave the game time on the bus.
 
 static struct {
 	u32 count;
