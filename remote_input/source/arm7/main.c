@@ -25,7 +25,7 @@ void coSwitch(void **oldSp, void *newSp);
 
 // Per frame before we are connected. The sound of most games is updated every 82 lines so never stop it for longer.
 #define CONNECT_LINES  (64u)
-#define CONNECTED_MAX_LINES (80u) // See above. More (from the host's time for connecting) made Mario Kart DS crackle.
+#define CONNECTED_MAX_LINES (80u) // See above. The host may still give the time for connecting.
 #define URGENT_LINES   (190u) // For the key exchange if it failed before. The router repeats its messages after a short time.
 
 DsrShared g_shared = {0};

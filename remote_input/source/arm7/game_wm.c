@@ -441,7 +441,7 @@ static void hStartScanEx(void *const msg)
 }
 
 // Is somebody using the buffer for answers or the FIFO? Then answering from the interrupt handler would wait for them
-// forever (the game's getBuffer locks a mutex and sleeps), which froze Mario Kart DS in its second Test Connection.
+// forever (the game's getBuffer locks a mutex and sleeps).
 static bool canAnswerInInterrupt(void)
 {
 	return g_mutex != NULL && g_mutex[2] == 0 && (*g_busy & BIT(0)) == 0 && (REG_IPC_FIFO_CNT & BIT(1)) == 0;
@@ -804,7 +804,7 @@ static void findReportBuffer(const u32 *const get)
 }
 
 // The original Disable gets a buffer for its answer, writes its API ID into it ("mov r1, #4; strh r1, [r0]"), and
-// sends it with the next call. Other calls can come before (in Mario Kart DS one that returns the work area). Only when
+// sends it with the next call. Matching the API ID keeps other calls before it from being taken for these. Only when
 // the code is in VRAM, so only once the game sends a request through the table (ready()). While the game is still
 // copying its code to VRAM, the old contents there can look like calls to other places, and calling those freezes the
 // game.
@@ -845,9 +845,9 @@ static const GnWord g_ranges[][2] =
 
 static bool isTestedGame(void)
 {
-	// Diamond, Pearl, Platinum, HeartGold, SoulSilver, Mario Kart DS in all regions. The 4th letter is the region.
+	// Diamond, Pearl, Platinum, HeartGold, SoulSilver in all regions. The 4th letter is the region.
 	// Each one's lookups are checked against its real code by tests/game_wm_games_test.c and game_nvram_test.c.
-	static const u32 codes[] = {0x414441, 0x415041, 0x555043, 0x4B5049, 0x475049, 0x434D41};
+	static const u32 codes[] = {0x414441, 0x415041, 0x555043, 0x4B5049, 0x475049};
 	const u32 code = GAME_CODE & 0xFFFFFFu;
 	if(UNIT_CODE != 0) return false;
 	for(u32 i = 0; i < sizeof(codes) / sizeof(codes[0]); i++) if(code == codes[i]) return true;

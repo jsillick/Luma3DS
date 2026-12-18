@@ -72,7 +72,7 @@ add_test_program(game_wm_games_test game_wm_games_test.c "${ROOT}/source/wifi/ga
 
 # The networks of System Settings as the game's WFC connections. With -DDS_ARM7_DIR=<folder of game.arm7 files> it also
 # looks for the functions in the games' code (from ndstool -x game.nds -7 game.arm7, never part of the repository).
-# Files are named by game: D_, P_, PL_, HG_, SS_ (Pokémon Gen 4) and MK_ (Mario Kart DS) must be found.
+# Files are named by game: D_, P_, PL_, HG_, SS_ (Pokémon Gen 4) must be found.
 set(DS_ARM7_DIR "" CACHE PATH "ARM7 binaries of games for game_nvram_test and game_wm_games_test")
 add_test_program(game_nvram_test game_nvram_test.c)
 
