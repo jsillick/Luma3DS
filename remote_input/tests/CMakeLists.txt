@@ -35,7 +35,7 @@ function(extract output input)
 endfunction()
 
 # The Wi-Fi code against a simulated chip and router.
-add_test_program(sim sim.c ${WIFI} "${ROOT}/source/wifi/game_net.c")
+add_test_program(sim sim.c ${WIFI} "${ROOT}/source/wifi/game_net.c" "${ROOT}/source/wifi/ds_link.c")
 target_compile_definitions(sim PRIVATE GAME_NET_DEBUG_REPORTS=1)
 add_test_program(sim_arm11 sim.c ${WIFI})
 target_compile_definitions(sim_arm11 PRIVATE __ARM11__)
@@ -53,7 +53,14 @@ extract(host2.inc "${HOST_C}" "static void callCore" "static void checkHomePower
 add_test_program(host_test host_test.c "${INC}/host.inc" "${INC}/host2.inc")
 
 # Nintendo WFC of DS games next to remote input.
-add_test_program(game_wm_test game_wm_test.c "${ROOT}/source/wifi/game_net.c")
+add_test_program(game_wm_test game_wm_test.c "${ROOT}/source/wifi/game_net.c" "${ROOT}/source/wifi/ds_link.c")
+
+# Recording the game's wireless requests (debug builds).
+add_test_program(game_wm_trace_test game_wm_trace_test.c "${ROOT}/source/wifi/game_net.c" "${ROOT}/source/wifi/ds_link.c")
+target_compile_definitions(game_wm_trace_test PRIVATE GAME_NET_DEBUG_REPORTS=1)
+
+# DS local wireless between consoles over the network.
+add_test_program(ds_link_test ds_link_test.c "${ROOT}/source/wifi/ds_link.c")
 
 # How DS games are changed.
 extract(launcher.inc "${ROOT}/source/arm7/launcher.c" --defines "(VENEER|LDR_|BX_)" "static u32* findVblank"
@@ -62,10 +69,10 @@ extract(launcher.inc "${ROOT}/source/arm7/launcher.c" --defines "(VENEER|LDR_|BX
 	"static void writeMirrorCheck" "static u32* patchMirrorCheck")
 add_test_program(launcher_test launcher_test.c "${INC}/launcher.inc")
 
-foreach(name sim sim_arm11 arm7_test arm11_test host_test launcher_test game_wm_test)
+foreach(name sim sim_arm11 arm7_test arm11_test host_test launcher_test game_wm_test ds_link_test game_wm_trace_test)
 	target_include_directories(${name} PRIVATE "${ROOT}/include")
 endforeach()
-foreach(name sim sim_arm11 host_test game_wm_test)
+foreach(name sim sim_arm11 host_test game_wm_test ds_link_test game_wm_trace_test)
 	sanitize(${name} -fsanitize=address,undefined)
 endforeach()
 sanitize(arm7_test -fsanitize=undefined)
@@ -91,6 +98,7 @@ add_test(NAME wifi_arm7_damaged_firmware COMMAND sim damaged)
 add_test(NAME wifi_arm7_reuse_firmware_ds_mode COMMAND sim reuse_ds)
 add_test(NAME wifi_arm7_damaged_firmware_ds_mode COMMAND sim damaged_ds)
 add_test(NAME wifi_arm7_game_frames COMMAND sim game)
+add_test(NAME wifi_arm7_ds_link COMMAND sim link)
 add_test(NAME wifi_arm11 COMMAND sim_arm11)
 add_test(NAME reconnect_arm7 COMMAND arm7_test)
 add_test(NAME reconnect_arm7_no_networks COMMAND arm7_test config)
@@ -100,6 +108,8 @@ add_test(NAME reconnect_arm11_no_firmware COMMAND arm11_test fw)
 add_test(NAME menu COMMAND host_test)
 add_test(NAME launcher COMMAND launcher_test)
 add_test(NAME game_wfc COMMAND game_wm_test)
+add_test(NAME ds_link COMMAND ds_link_test)
+add_test(NAME game_wm_trace COMMAND game_wm_trace_test)
 add_test(NAME firmware COMMAND firmware_test)
 add_test(NAME settings COMMAND settings_test)
 # The finished program.

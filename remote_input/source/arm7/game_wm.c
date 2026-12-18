@@ -25,6 +25,8 @@
 #include "types.h"
 #include "platform.h"
 #include "wifi/game_net.h"
+#include "wifi/ds_link.h"
+#include "wifi/net.h"
 #include "wifi/wifi.h"
 
 #ifndef GN_TEST
@@ -40,6 +42,9 @@ typedef u32 GnWord; // A word in the game's memory, for example an address.
 #endif
 
 #define WM_API_COUNT       (46u)
+#ifndef GN_TRACE
+#define GN_TRACE           (GAME_NET_DEBUG_REPORTS) // See traceRequest().
+#endif
 #define EXT_START          (0x06000000u)
 #define EXT_END            (0x06040000u)
 #define VRAM_SCAN_END      (0x06020000u)
@@ -155,6 +160,7 @@ enum
 #define SCANEX_ssidLength       0x14
 #define SCANEX_ssid             0x16
 #define SCANEX_ssidMatchLength  0x36
+#define SCANEX_MAX_FOUND        16u  // Places in the answer.
 
 // WMStartConnectReq.
 #define CONN_pInfo              0x04
@@ -179,7 +185,8 @@ typedef enum
 	GN_STAT_SENT     = 4,
 	GN_STAT_DROPPED  = 5, // Bits 0-15: received, 16-31: sent.
 	GN_STAT_REQUESTS = 6, // Requests that reached our functions.
-	GN_STAT_LAST     = 7  // Bits 0-7: Last API ID, 8-15: last error code we returned.
+	GN_STAT_LAST     = 7  // Bits 0-7: Last API ID, 8-15: last error code we returned. Bits 16-31: Parents of local play
+	                      // on other consoles that we showed the game.
 } GnStat;
 
 #define GN_FLAG_GAME      BIT(0) // One of the tested games.
@@ -190,6 +197,8 @@ typedef enum
 #define GN_FLAG_SCANNED   BIT(5)
 #define GN_FLAG_CONNECTED BIT(6)
 #define GN_FLAG_GAVE_UP   BIT(7) // No table found.
+
+#define GN_STAT_LINK_PARENTS GN_STAT_LAST // In the upper half, see stat().
 
 typedef void (*WmRequestFunc)(void *msg);
 typedef void* (*GetBufferFunc)(void);
@@ -254,7 +263,8 @@ static void callOrig(const u32 id, void *const msg)
 
 static void stat(const GnStat index, const u32 add)
 {
-	g_shared.net[index] += add;
+	if(index == GN_STAT_LINK_PARENTS) g_shared.net[index] += add<<16;
+	else                              g_shared.net[index] += add;
 }
 
 static void setFlag(const u32 flag)
@@ -277,7 +287,7 @@ static u8* cbBegin(const u32 apiId, const u32 error)
 	memset(cb, 0, 0x80);
 	put16(cb, apiId);
 	put16(cb + 2, error);
-	g_shared.net[GN_STAT_LAST] = apiId | error<<8;
+	g_shared.net[GN_STAT_LAST] = (g_shared.net[GN_STAT_LAST] & 0xFFFF0000u) | apiId | (error & 0xFFu)<<8;
 	return cb;
 }
 
@@ -419,6 +429,24 @@ static void writeBssDesc(u8 *const d, const Ar6kAp *const ap, const u32 ssidSize
 	put16(d + BSS_channel, channelOf(ap));
 }
 
+// A parent of local play on another console, as its beacon would show it. info is the game information of its beacons.
+static void writeParentDesc(u8 *const d, const DsLinkParent *const parent)
+{
+	memset(d, 0, BSS_FIXED_SIZE);
+	put16(d + BSS_length, (BSS_FIXED_SIZE + parent->infoSize + 1) / 2);
+	put16(d + BSS_rssi, 63<<2 | 2);
+	memcpy(d + BSS_bssid, parent->mac, 6);
+	put16(d + BSS_ssidLength, 0);
+	put16(d + BSS_capaInfo, 0x0021);   // ESS and short preamble, like a DS parent.
+	put16(d + BSS_rateBasic, 0x0003);
+	put16(d + BSS_rateSupport, 0x0003);
+	put16(d + BSS_beaconPeriod, 200);
+	put16(d + BSS_dtimPeriod, 1);
+	put16(d + BSS_channel, parent->channel);
+	put16(d + BSS_gameInfoLength, parent->infoSize);
+	memcpy(d + BSS_FIXED_SIZE, parent->info, parent->infoSize);
+}
+
 // Nintendo WFC searches one channel after the other. Our network is the only one it finds, on its channel.
 static void hStartScanEx(void *const msg)
 {
@@ -467,24 +495,50 @@ static void hStartScanEx(void *const msg)
 
 	static const u8 broadcast[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
 	const u8 *const bssid = req + SCANEX_bssid;
+	const bool anyBssid = memcmp(bssid, broadcast, 6) == 0;
 	const u32 apSsidSize = strlen(ap.ssid);
 	const u32 channel = channelOf(&ap);
 	const bool found = channel >= 1 && channel <= 14 && (channels & BIT(channel - 1)) != 0 && apSsidSize > 0
-	                && (memcmp(bssid, broadcast, 6) == 0 || memcmp(bssid, ap.bssid, 6) == 0)
+	                && (anyBssid || memcmp(bssid, ap.bssid, 6) == 0)
 	                && (matchSize == 0 || (apSsidSize >= matchSize && memcmp(ap.ssid, req + SCANEX_ssid, matchSize) == 0));
 
 	u8 *const cb = cbBegin(WM_APIID_START_SCAN_EX, WM_ERRCODE_SUCCESS);
 	memset(scanBuf, 0, bufSize);
+	u32 count = 0, used = 0;
 	if(found)
 	{
 		writeBssDesc(scanBuf, &ap, apSsidSize);
 		put32(cb + 16, GN_ADDR(scanBuf));
 		put16(cb + 80, linkLevel(ap.snr));
+		used = BSS_FIXED_SIZE;
+		count = 1;
 		stat(GN_STAT_SCANS, 1);
 	}
-	put16(cb + 8, found ? WM_STATECODE_PARENT_FOUND : WM_STATECODE_PARENT_NOT_FOUND);
+	// Parents of local play on other consoles, see ds_link.h. They don't have a name, so a search for one doesn't find
+	// them.
+	if(matchSize == 0)
+	{
+		DsLinkParent parents[DS_LINK_MAX_PARENTS];
+		const u32 numParents = dsLinkGetParents(parents, DS_LINK_MAX_PARENTS);
+		for(u32 i = 0; i < numParents && count < SCANEX_MAX_FOUND; i++)
+		{
+			const DsLinkParent *const parent = &parents[i];
+			const u32 size = (BSS_FIXED_SIZE + parent->infoSize + 3) & ~3u;
+			if(parent->channel < 1 || parent->channel > 14 || (channels & BIT(parent->channel - 1)) == 0) continue;
+			if(!anyBssid && memcmp(bssid, parent->mac, 6) != 0) continue;
+			if(used + size > bufSize) break;
+
+			writeParentDesc(scanBuf + used, parent);
+			put32(cb + 16 + 4 * count, GN_ADDR(scanBuf + used));
+			put16(cb + 80 + 2 * count, 3); // As if it were right next to us.
+			used += size;
+			count++;
+			stat(GN_STAT_LINK_PARENTS, 1);
+		}
+	}
+	put16(cb + 8, count > 0 ? WM_STATECODE_PARENT_FOUND : WM_STATECODE_PARENT_NOT_FOUND);
 	put16(cb + 10, get16(req + SCANEX_channelList) & channels);
-	put16(cb + 14, found ? 1 : 0);
+	put16(cb + 14, count);
 	g_returnResult(cb);
 }
 
@@ -675,12 +729,112 @@ static bool isOriginalTable(const GnWord *const table)
 	return same <= WM_API_COUNT - 40;
 }
 
-static GnWord hookFor(const u32 id)
+// Our function for this API ID, or 0 for the original.
+static GnWord handlerFor(const u32 id)
 {
 	for(u32 i = 0; i < sizeof(g_hooks) / sizeof(g_hooks[0]); i++)
 		if(g_hooks[i].id == id) return GN_ADDR(g_hooks[i].func);
 	return 0;
 }
+
+#if GN_TRACE
+/*
+    Debugging: Records every request of the game's wireless manager, with the first words of the memory its pointers
+    point to, and sends them to UDP port GAME_NET_DEBUG_PORT ("DSRW"). For finding out the formats of the requests that
+    local play uses. Every entry of the table goes through a function that records, then calls ours or the original.
+*/
+#define TRACE_SLOTS     16u
+#define TRACE_MSG_WORDS 16u
+#define TRACE_PTRS      2u
+#define TRACE_PTR_WORDS 12u
+#define TRACE_WORDS     (1u + TRACE_MSG_WORDS + TRACE_PTRS * (1u + TRACE_PTR_WORDS))
+#define TRACE_PER_PACKET 5u
+
+static u32 g_trace[TRACE_SLOTS][TRACE_WORDS];
+static volatile u32 g_traceIn, g_traceOut, g_traceDropped, g_traceSeq;
+
+static void traceRequest(const u32 id, const void *const msg)
+{
+	if(g_traceIn - g_traceOut >= TRACE_SLOTS)
+	{
+		g_traceDropped++;
+		return;
+	}
+	u32 *const out = g_trace[g_traceIn % TRACE_SLOTS];
+	memset(out, 0, TRACE_WORDS * 4);
+	out[0] = id | (g_shared.frames & 0xFFFFFFu)<<8;
+	const u8 *const req = (const u8*)msg;
+	for(u32 i = 0; i < TRACE_MSG_WORDS; i++) out[1 + i] = get32(req + i * 4);
+	u32 ptrs = 0;
+	for(u32 i = 1; i < TRACE_MSG_WORDS && ptrs < TRACE_PTRS; i++)
+	{
+		const GnWord addr = out[1 + i];
+		if(!isMainRam(addr)) continue;
+		u32 *const dump = &out[1 + TRACE_MSG_WORDS + ptrs * (1 + TRACE_PTR_WORDS)];
+		dump[0] = addr;
+		const u8 *const data = (const u8*)GN_PTR(addr);
+		for(u32 j = 0; j < TRACE_PTR_WORDS; j++) dump[1 + j] = get32(data + j * 4);
+		ptrs++;
+	}
+	g_traceIn++;
+}
+
+static void traceSend(void)
+{
+	if(g_traceIn == g_traceOut) return;
+	static u32 packet[2 + TRACE_PER_PACKET * TRACE_WORDS]; // Not on the small stack.
+	packet[0] = 0x57525344u; // "DSRW"
+	packet[1] = g_traceSeq++ | g_traceDropped<<16;
+	u32 count = 0;
+	while(count < TRACE_PER_PACKET && g_traceOut != g_traceIn)
+	{
+		memcpy(&packet[2 + count * TRACE_WORDS], g_trace[g_traceOut % TRACE_SLOTS], TRACE_WORDS * 4);
+		g_traceOut++;
+		count++;
+	}
+	netBroadcastUdp(GAME_NET_DEBUG_PORT, packet, (2 + count * TRACE_WORDS) * 4);
+}
+
+static void traceCall(const u32 id, void *const msg)
+{
+	traceRequest(id, msg);
+	const GnWord handler = handlerFor(id);
+	if(handler != 0) ((WmRequestFunc)GN_PTR(handler))(msg);
+	else             callOrig(id, msg);
+}
+
+#define TRACE_FUNC(n) static void trace##n(void *const msg) { traceCall(n, msg); }
+#define TRACE_FUNCS10(t) TRACE_FUNC(t##0) TRACE_FUNC(t##1) TRACE_FUNC(t##2) TRACE_FUNC(t##3) TRACE_FUNC(t##4) \
+                         TRACE_FUNC(t##5) TRACE_FUNC(t##6) TRACE_FUNC(t##7) TRACE_FUNC(t##8) TRACE_FUNC(t##9)
+TRACE_FUNC(0) TRACE_FUNC(1) TRACE_FUNC(2) TRACE_FUNC(3) TRACE_FUNC(4) TRACE_FUNC(5) TRACE_FUNC(6) TRACE_FUNC(7)
+TRACE_FUNC(8) TRACE_FUNC(9) TRACE_FUNCS10(1) TRACE_FUNCS10(2) TRACE_FUNCS10(3) TRACE_FUNC(40) TRACE_FUNC(41)
+TRACE_FUNC(42) TRACE_FUNC(43) TRACE_FUNC(44) TRACE_FUNC(45)
+
+#define TRACE_ADDR(n) GN_ADDR(trace##n)
+#define TRACE_ADDRS10(t) TRACE_ADDR(t##0), TRACE_ADDR(t##1), TRACE_ADDR(t##2), TRACE_ADDR(t##3), TRACE_ADDR(t##4), \
+                         TRACE_ADDR(t##5), TRACE_ADDR(t##6), TRACE_ADDR(t##7), TRACE_ADDR(t##8), TRACE_ADDR(t##9)
+static GnWord traceFor(const u32 id)
+{
+	static const GnWord funcs[WM_API_COUNT] =
+	{
+		TRACE_ADDR(0), TRACE_ADDR(1), TRACE_ADDR(2), TRACE_ADDR(3), TRACE_ADDR(4), TRACE_ADDR(5), TRACE_ADDR(6),
+		TRACE_ADDR(7), TRACE_ADDR(8), TRACE_ADDR(9), TRACE_ADDRS10(1), TRACE_ADDRS10(2), TRACE_ADDRS10(3),
+		TRACE_ADDR(40), TRACE_ADDR(41), TRACE_ADDR(42), TRACE_ADDR(43), TRACE_ADDR(44), TRACE_ADDR(45)
+	};
+	return funcs[id];
+}
+
+// What we put into the table: with tracing, every entry.
+static GnWord hookFor(const u32 id)
+{
+	return traceFor(id);
+}
+#else
+static GnWord hookFor(const u32 id)
+{
+	return handlerFor(id);
+}
+#endif
 
 // The original or already changed by us.
 static bool isOurTable(const GnWord *const table)
@@ -692,10 +846,10 @@ static bool isOurTable(const GnWord *const table)
 
 static void patchTable(GnWord *const table)
 {
-	for(u32 i = 0; i < sizeof(g_hooks) / sizeof(g_hooks[0]); i++)
+	for(u32 id = 0; id < WM_API_COUNT; id++)
 	{
-		const u32 id = g_hooks[i].id;
-		if(table[id] == g_orig[id]) table[id] = GN_ADDR(g_hooks[i].func);
+		const GnWord hook = hookFor(id);
+		if(hook != 0 && table[id] == g_orig[id]) table[id] = hook;
 	}
 }
 
@@ -930,6 +1084,9 @@ void gameWmDebug(u32 *const out)
 
 void gameNetCheck(void)
 {
+#if GN_TRACE
+	gameNetSetTrace(traceSend);
+#endif
 #ifndef GN_TEST
 	if(g_game == 0) g_game = (isTestedGame() ? 1 : 2);
 	if(g_game != 1) return;

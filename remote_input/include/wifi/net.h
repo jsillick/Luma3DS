@@ -65,6 +65,18 @@ u32 netGetState(void); // Debugging.
 // Sends a UDP broadcast from our address (debugging). Does nothing without an address or if it's too big.
 void netBroadcastUdp(const u16 port, const void *const data, const u32 size);
 
+// Sends UDP from our address to one address, from and to the same port. Does nothing without an address or if it's
+// too big.
+#define NET_MAX_UDP (1024u)
+void netSendUdp(const u8 dstMac[6], const u8 dstIp[4], const u16 port, const void *const data, const u32 size);
+
+// UDP broadcasts for this port also go to the NetUdpFunc, not only UDP for our address. 0: None.
+void netSetBroadcastPort(const u16 port);
+
+// Who sent the UDP that the NetUdpFunc gets. Only valid during that call.
+const u8* netSenderMac(void);
+const u8* netSenderIp(void);
+
 #ifdef __cplusplus
 } // extern "C"
 #endif

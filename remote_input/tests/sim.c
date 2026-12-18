@@ -14,6 +14,7 @@
 #include "wifi/input_redirection.h"
 #include "wifi/net.h"
 #include "wifi/game_net.h"
+#include "wifi/ds_link.h"
 
 #ifdef __ARM11__
 u32 g_ioBase;
@@ -131,6 +132,7 @@ static void frame(u8 ep, const void *d, u32 s)
 	queue[qTail++ % 512].size = (6 + s + 4 + 127) & ~127u;
 }
 static void event(u16 id, const void *d, u32 s) { u8 b[1900]; memcpy(b, &id, 2); memcpy(b + 2, d, s); frame(1, b, s + 2); }
+static u32 linkSends; static u8 linkDst[4], linkDstMac[6];
 static void ethFrom(const u8 src[6], const u8 dst[6], u16 type, const void *d, u32 s)
 {
 	u8 b[1900] = {20, 0}; memcpy(b + 2, dst, 6); memcpy(b + 8, src, 6); b[14] = (s + 8)>>8; b[15] = s + 8;
@@ -244,6 +246,7 @@ static void fromHost(const u8 *f)
 		if(!dhcpSilent) dhcp(p + 28, t == 1 ? 2 : 5);
 	}
 	else if(type == 0x800 && p[9] == 17 && p[22] == 0x13 && p[23] == 0x57) { if(memcmp(p + 28, "DSRS", 4) != 0) FAIL("debug"); } // gameNetDebugTick()
+	else if(type == 0x800 && p[9] == 17 && p[22] == 0x13 && p[23] == 0x58) { linkSends++; memcpy(linkDst, p + 16, 4); memcpy(linkDstMac, d + 2, 6); } // DS link.
 	else if(type == 0x800 && p[9] == 6) { gameFrames++; gameBytes += (d[14]<<8 | d[15]) - 8; } // TCP of the game.
 	else if(type == 0x806)
 	{
@@ -454,6 +457,31 @@ int main(int argc, char **argv)
 		for(int i = 0; i < 5; i++) gameNetQueue(AP, 0x800, tcp, 20);
 		CHECK(gameNetGetStats()->txDropped == 2); step(4); CHECK(gameFrames == 6);
 		gameNetEnable(false); udp(ROUTER, other, MAC, 80, 5001, "z", 1, false); step(1); CHECK(gameNetPeek() == NULL);
+		printf("OK\n"); return 0;
+	}
+#endif
+#ifndef __ARM11__
+	// DS local play with another console: its broadcasts reach us, our messages go straight to it.
+	if(strcmp(mode, "link") == 0)
+	{
+		connectOk(); step(1);
+		const u8 peer[4] = {192, 168, 1, 50}, everybody[4] = {255, 255, 255, 255}, bcMac[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
+		u8 msg[64]; const u8 announce[6] = {6, 0, 4, DS_LINK_FLAG_ENTRY, 'g', 'i'};
+		const u32 size = dsLinkEncode(msg, DS_LINK_ANNOUNCE, 0, 0, 0x00400318, 7, announce, sizeof(announce));
+		udp(peer, everybody, bcMac, DS_LINK_PORT, DS_LINK_PORT, msg, size, false);
+		udp(peer, everybody, bcMac, 4953, 4953, msg, size, false); // Other broadcasts are still ignored.
+		step(1);
+		DsLinkParent parents[DS_LINK_MAX_PARENTS];
+		CHECK(dsLinkGetParents(parents, DS_LINK_MAX_PARENTS) == 1 && parents[0].channel == 6 && parents[0].infoSize == 2);
+		CHECK(memcmp(parents[0].mac, AP, 6) == 0); // The simulated access point is the sender of everything.
+		input(0xFFE, 0x2000000, 0x800800, false); step(1); CHECK(inputRedirectionGetPressed() == 1); // Remote input still works.
+		linkSends = 0; CHECK(dsLinkQueue(parents[0].mac, DS_LINK_JOIN, 0, 0, 0x00400318, 7, NULL, 0)); step(1);
+		CHECK(linkSends == 1 && memcmp(linkDst, peer, 4) == 0 && memcmp(linkDstMac, AP, 6) == 0);
+		udp(peer, OURS, MAC, DS_LINK_PORT, DS_LINK_PORT, msg, dsLinkEncode(msg, DS_LINK_ACCEPT, 1, 0, 0x00400318, 7, NULL, 0), false);
+		step(1); const DsLinkMsg *m = dsLinkPeek(); CHECK(m != NULL && m->type == DS_LINK_ACCEPT && m->aid == 1); dsLinkPop();
+		const DsLinkAnnounce ours = {1, 1, DS_LINK_FLAG_ENTRY}; linkSends = 0;
+		dsLinkSetAnnounce(0x00400318, 8, &ours, "x", 1); step(1);
+		CHECK(linkSends == 2 && memcmp(linkDst, peer, 4) == 0); // To everybody and to the console we know.
 		printf("OK\n"); return 0;
 	}
 #endif

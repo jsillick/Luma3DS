@@ -164,6 +164,12 @@ static struct
 	bool peerValid;
 	u8 peerMac[6];
 	u8 peerIp[4];
+
+	// UDP broadcasts for this port are passed on too (DS link, see ds_link.h). 0: none.
+	u16 broadcastPort;
+	// Who sent the UDP that is being handled.
+	u8 senderMac[6];
+	u8 senderIp[4];
 } g_net;
 
 
@@ -315,6 +321,36 @@ void netBroadcastUdp(const u16 port, const void *const data, const u32 size)
 	sendIp(g_broadcastMac, g_net.ip, g_broadcastIp, IP_PROTO_UDP, packet, udpSize);
 	// Some networks don't pass on broadcasts. Also to the remote input program.
 	if(g_net.peerValid) sendIp(g_net.peerMac, g_net.ip, g_net.peerIp, IP_PROTO_UDP, packet, udpSize);
+}
+
+void netSendUdp(const u8 dstMac[6], const u8 dstIp[4], const u16 port, const void *const data, const u32 size)
+{
+	static u8 packet[sizeof(Ip) + sizeof(Udp) + NET_MAX_UDP] __attribute__((aligned(4))); // Not on the small stack.
+	if(netGetIp() == NULL || size > NET_MAX_UDP) return;
+
+	Udp *const udp = (Udp*)&packet[sizeof(Ip)];
+	memcpy(udp + 1, data, size);
+	const u32 udpSize = sizeof(Udp) + size;
+	putBe16(udp->srcPort, port);
+	putBe16(udp->dstPort, port);
+	putBe16(udp->size, udpSize);
+	putBe16(udp->checksum, 0); // Optional for IPv4.
+	sendIp(dstMac, g_net.ip, dstIp, IP_PROTO_UDP, packet, udpSize);
+}
+
+void netSetBroadcastPort(const u16 port)
+{
+	g_net.broadcastPort = port;
+}
+
+const u8* netSenderMac(void)
+{
+	return g_net.senderMac;
+}
+
+const u8* netSenderIp(void)
+{
+	return g_net.senderIp;
 }
 
 static void startDiscover(void)
@@ -470,7 +506,8 @@ static void handleUdp(const Ip *const ip, const u8 *const data, const u32 size, 
 
 	// Most packets are broadcasts for others. Don't waste time on them.
 	const u16 port = getBe16(udp->dstPort);
-	if(port != DHCP_CLIENT_PORT && !forUs) return;
+	const bool wanted = forUs || (port == g_net.broadcastPort && port != 0 && netGetIp() != NULL);
+	if(port != DHCP_CLIENT_PORT && !wanted) return;
 	if(getBe16(udp->checksum) != 0 && finishSum(sumBytes(udpPseudoSum(ip, udpSize), data, udpSize)) != 0) return;
 
 	// We don't have an address yet while using DHCP so it's handled separately.
@@ -478,9 +515,9 @@ static void handleUdp(const Ip *const ip, const u8 *const data, const u32 size, 
 	{
 		if(getBe16(udp->srcPort) == DHCP_SERVER_PORT) handleDhcp(data + sizeof(Udp), udpSize - sizeof(Udp));
 	}
-	else if(forUs)
+	else if(wanted)
 	{
-		linkAlive();
+		if(forUs) linkAlive();
 		g_net.udp(port, data + sizeof(Udp), udpSize - sizeof(Udp));
 	}
 }
@@ -503,6 +540,11 @@ static void handleIp(const u8 srcMac[6], const u8 *const data, const u32 size)
 		memcpy(g_net.peerMac, srcMac, 6);
 		memcpy(g_net.peerIp, ip->src, 4);
 		g_net.peerValid = true;
+	}
+	if(ip->protocol == IP_PROTO_UDP)
+	{
+		memcpy(g_net.senderMac, srcMac, 6);
+		memcpy(g_net.senderIp, ip->src, 4);
 	}
 	if(ip->protocol == IP_PROTO_UDP)                handleUdp(ip, contents, contentsSize, forUs);
 	else if(ip->protocol == IP_PROTO_ICMP && forUs) handlePing(srcMac, ip, contents, contentsSize);

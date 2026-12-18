@@ -158,6 +158,12 @@ const GameNetStats* gameNetGetStats(void)
 }
 
 static GameNetDebugFunc g_debugFill, g_debugDefault;
+static GameNetTraceFunc g_traceSend;
+
+void gameNetSetTrace(const GameNetTraceFunc send)
+{
+	g_traceSend = send;
+}
 static u32 g_debugMs, g_debugSeq;
 
 void gameNetSetDebug(const GameNetDebugFunc fill)
@@ -173,6 +179,7 @@ void gameNetSetDebugDefault(const GameNetDebugFunc fill)
 void gameNetDebugTick(const u32 ms)
 {
 	if(!GAME_NET_DEBUG_REPORTS) return;
+	if(g_traceSend != NULL) g_traceSend();
 	g_debugMs += ms;
 	if(g_debugMs < 1000) return;
 	g_debugMs = 0;

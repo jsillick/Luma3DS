@@ -187,6 +187,26 @@ int main(void)
 	put16(STATUS + WMST_state, WM_STATE_IDLE); msgWords(WM_APIID_START_CONNECT, (u32)(GnWord)SCANBUF, 0, 0, 0);
 	hStartConnect(MSG); CHECK(gameNetEnabled()); hReset(MSG); CHECK(!gameNetEnabled() && origCalls[WM_APIID_RESET] == 2);
 
+	// Local play: A parent on another console shows up next to our network, on its channel, with its game information.
+	hReset(MSG); put16(STATUS + WMST_state, WM_STATE_IDLE);
+	static const u8 parentMac[6] = {0x40, 0xF4, 7, 7, 7, 7}, parentIp[4] = {192, 168, 1, 50};
+	u8 info[DS_LINK_ANNOUNCE_SIZE + 24], packet[64];
+	put16(info, 6); info[2] = 4; info[3] = DS_LINK_FLAG_ENTRY;
+	for(u32 i = 0; i < 24; i++) info[DS_LINK_ANNOUNCE_SIZE + i] = 0xA0 + i;
+	u32 size = dsLinkEncode(packet, DS_LINK_ANNOUNCE, 0, 0, 0x00400318, 0x1234, info, sizeof(info));
+	dsLinkHandle(parentMac, parentIp, packet, size);
+	scanEx(1<<5, ""); CHECK(numResults == 1 && r16(results[0] + 8) == WM_STATECODE_PARENT_FOUND && r16(results[0] + 14) == 2);
+	const u8 *const desc = (const u8*)(GnWord)r32(results[0] + 20);
+	CHECK(desc == SCANBUF + BSS_FIXED_SIZE && r16(results[0] + 82) == 3);
+	CHECK(memcmp(desc + BSS_bssid, parentMac, 6) == 0 && r16(desc + BSS_channel) == 6 && r16(desc + BSS_gameInfoLength) == 24);
+	CHECK(r16(desc + BSS_length) == (BSS_FIXED_SIZE + 24) / 2 && desc[BSS_FIXED_SIZE] == 0xA0 && desc[BSS_FIXED_SIZE + 23] == 0xB7);
+	CHECK((g_shared.net[GN_STAT_LAST]>>16) == 1);
+	hEndScan(MSG);
+	scanEx(1<<0, ""); CHECK(r16(results[0] + 14) == 0); hEndScan(MSG); // Another channel.
+	scanEx(1<<5, "Home"); CHECK(r16(results[0] + 14) == 1); hEndScan(MSG); // A search for a name.
+	dsLinkTick(DS_LINK_PARENT_MAX_AGE_MS + 1); // It stopped announcing.
+	scanEx(1<<5, ""); CHECK(r16(results[0] + 14) == 1); hEndScan(MSG);
+
 	printf("OK\n");
 	return 0;
 }

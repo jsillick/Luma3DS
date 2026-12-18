@@ -66,6 +66,9 @@ typedef void (*GameNetDebugFunc)(u32 *const out);
 void gameNetSetDebug(const GameNetDebugFunc fill);        // By our host (DSi mode).
 void gameNetSetDebugDefault(const GameNetDebugFunc fill); // Without it, for example with nds-bootstrap's host.
 void gameNetDebugTick(const u32 ms); // Core side, after netTick().
+// Called by gameNetDebugTick() every time, for sending what game_wm.c recorded. Only with GAME_NET_DEBUG_REPORTS.
+typedef void (*GameNetTraceFunc)(void);
+void gameNetSetTrace(const GameNetTraceFunc send);
 
 // ARM7 only, see game_wm.c. Fills 4 words.
 void gameWmDebug(u32 *const out);

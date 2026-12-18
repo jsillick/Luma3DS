@@ -24,6 +24,7 @@
 #include "wifi/ar6k_sdio.h"
 #include "wifi/ar6k_wmi.h"
 #include "wifi/game_net.h"
+#include "wifi/ds_link.h"
 #include "wifi/input_redirection.h"
 #include "wifi/net.h"
 #include "wifi/wpa.h"
@@ -273,6 +274,9 @@ static void netSend(const u8 dst[6], const u16 type, const void *const data, con
 static void netUdp(const u16 port, const u8 *const data, const u32 size)
 {
 	if(port == INPUT_REDIRECTION_PORT) inputRedirectionHandle(data, size);
+#ifndef __ARM11__
+	else if(port == DS_LINK_PORT) dsLinkHandle(netSenderMac(), netSenderIp(), data, size);
+#endif
 }
 
 u32 wifiStartNetwork(void)
@@ -282,6 +286,11 @@ u32 wifiStartNetwork(void)
 	g_sendError = 0;
 	inputRedirectionReset();
 	netInit(AR6K_wmiGetMac(), PRNG_GetRand0(), netSend, netUdp);
+#ifndef __ARM11__
+	netSetBroadcastPort(DS_LINK_PORT);
+	dsLinkSetSend(netSendUdp);
+	dsLinkStart(AR6K_wmiGetMac());
+#endif
 
 	const u32 start = getMs();
 	for(u32 last = start; last - start < IP_TIMEOUT_MS;)
@@ -381,6 +390,8 @@ u32 wifiUpdate(const u32 ms)
 		res = g_sendError;
 #ifndef __ARM11__
 		if(res == 0 && netGetIp() != NULL) res = gameNetSend();
+		if(res == 0 && netGetIp() != NULL) dsLinkTick(ms);
+		if(res == 0) res = g_sendError;
 		if(res == 0) gameNetDebugTick(ms);
 #endif
 		if(res == 0 && netIsLost()) res = WIFI_ERR_LOST;
