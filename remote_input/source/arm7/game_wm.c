@@ -708,6 +708,11 @@ static const struct
 // Finding and changing the table.
 // ---------------------------------------------------------------------------------------------------------------------
 
+static bool isArm7Wram(const GnWord addr)
+{
+	return addr >= 0x037F8000u && addr < 0x03810000u;
+}
+
 static bool isExt(const GnWord word)
 {
 	return word >= EXT_START && word < EXT_END;
@@ -808,7 +813,8 @@ static void findFunctions(void)
 		if(target != 0) found[numFound++] = target;
 	}
 	if(numFound < 2 || (found[0] & 3) != 0 || (found[1] & 1) != 0) return;
-	for(u32 i = 0; i < 2; i++) if(!isExt(found[i]) && !isMainRam(found[i])) return;
+	// In Gen 4 Pokemon both calls go through veneers to the ARM7 WRAM.
+	for(u32 i = 0; i < 2; i++) if(!isExt(found[i]) && !isMainRam(found[i]) && !isArm7Wram(found[i])) return;
 
 	g_returnResult = (ReturnResultFunc)GN_PTR(found[1]);
 	g_getBuffer    = (GetBufferFunc)GN_PTR(found[0]);
