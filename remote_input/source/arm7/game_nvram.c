@@ -7,9 +7,10 @@
     connection (see loadNetworks() in host.c). The game reads its slots on the ARM7 with the NitroSDK functions for the
     flash, so we put our own functions in front of them:
 
-    - Reads of the 3 DS slots return made up ("virtual") ones: the configured slots of System Settings first, then the
-      configured DS slots, 3 at most. WPA/WPA2 networks appear as open ones. The game only uses them to find the
-      network by name, the security is done by us.
+    - Reads of the 3 DS slots return made up ("virtual") ones: connection n of the game is always connection n of
+      System Settings, empty where that one is. The game's own DS connections aren't shown, so networks are only
+      managed in System Settings. WPA/WPA2 networks appear as open ones. The game only uses them to find the network by
+      name, the security is done by us.
     - Bytes 0xF0-0xFD (the WFC user ID: friend codes) always come from the real slot.
     - Writes change the virtual slots, so the game's check after writing works. Only the WFC user ID is written to the
       real flash, so the user's real settings never change. Other changes made in the game's Nintendo WFC Settings
@@ -191,19 +192,6 @@ static bool allBytes(const u8 *p, u32 size, const u8 val)
 	return true;
 }
 
-static u32 ssidLength(const u8 *const ssid)
-{
-	u32 len = 0;
-	while(len < 32 && ssid[len] != 0) len++;
-	return len;
-}
-
-static bool isDsSlot(const u8 *const p)
-{
-	return !allBytes(p, PAGE_SIZE, 0) && !allBytes(p, PAGE_SIZE, 0xFF) && crcOk(p) && p[AP_STATUS] == 0
-	    && p[AP_WEP_MODE] <= 7 && ssidLength(p + AP_SSID) > 0;
-}
-
 // The same check as loadNetworks() in host.c: WPA2 (5, 7) and WPA (4, 6) with a finished key, or open/WEP.
 static bool isTwlSlot(const u8 *const p)
 {
@@ -246,16 +234,6 @@ static void emptyPage(u8 *const out, const u8 *const real)
 	setCrc(out);
 }
 
-// A DS slot for the same network as one of System Settings, for example after the user typed it into the game's
-// settings before. Shown once.
-static bool isShown(const u8 *const ds, const u32 num)
-{
-	const u32 len = ssidLength(ds + AP_SSID);
-	for(u32 i = 0; i < num; i++)
-		if(ssidLength(g_view.page[i] + AP_SSID) == len && memcmp(g_view.page[i] + AP_SSID, ds + AP_SSID, len) == 0) return true;
-	return false;
-}
-
 void gameNvramLoad(const GameNvramRead read)
 {
 	g_view.loaded = true;
@@ -270,26 +248,22 @@ void gameNvramLoad(const GameNvramRead read)
 	const u32 twlBase = user - 0xA00;
 
 	read(g_view.dsBase, sizeof(g_real), &g_real[0][0]);
+	// Connection n of the game is connection n of System Settings (4-6 on the DSi), empty if that one is.
 	u32 num = 0;
-	for(u32 i = 0; i < NUM_SLOTS && num < NUM_SLOTS; i++)
+	for(u32 i = 0; i < NUM_SLOTS; i++)
 	{
 		read(twlBase + i * TWL_SLOT_SIZE, TWL_SLOT_SIZE, g_buf);
-		if(!isTwlSlot(g_buf)) continue;
-		makePage(g_view.page[num], g_buf, true, num, g_real[num]);
-		num++;
+		if(isTwlSlot(g_buf))
+		{
+			makePage(g_view.page[i], g_buf, true, i, g_real[i]);
+			num++;
+		}
+		else emptyPage(g_view.page[i], g_real[i]);
 	}
 	memset(g_buf, 0, sizeof(g_buf)); // Holds a key.
 	if(num == 0) return;
 	g_view.virtualize = true;
 	g_stats.networks = num;
-
-	for(u32 i = 0; i < NUM_SLOTS && num < NUM_SLOTS; i++)
-	{
-		if(!isDsSlot(g_real[i]) || isShown(g_real[i], num)) continue;
-		makePage(g_view.page[num], g_real[i], false, num, g_real[num]);
-		num++;
-	}
-	for(; num < NUM_SLOTS; num++) emptyPage(g_view.page[num], g_real[num]);
 }
 
 void gameNvramPatchRead(const u32 addr, u8 *const buf, const u32 size)

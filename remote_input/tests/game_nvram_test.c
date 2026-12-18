@@ -157,7 +157,7 @@ int main(int argc, char **argv)
 	hookRead(DS, 0x300, buf); CHECK(memcmp(buf, view, 0x300) == 0 && !g_view.virtualize);
 	hookWrite(DS + 0x100, 0x100, view + 0x100); CHECK(flashWrites == 1);
 
-	// Two networks of System Settings, then the DS slot.
+	// Connections 1 and 3 of System Settings: the same places in the game. Its own DS slot isn't shown.
 	makeFlash(); flashWrites = 0;
 	memcpy(flash + DS + AP_UID_START, "UID-OF-SLOT-1!", 14); setCrc(flash + DS);
 	dsSlot(1, "OldDS", 1, "UID-OF-SLOT-2!");
@@ -174,11 +174,10 @@ int main(int argc, char **argv)
 	CHECK(p[AP_CONFIGURED] == 1 && allBytes(p, 0x40, 0) && allBytes(p + AP_WEP_KEYS, 0x40, 0));
 	CHECK(memcmp(p + AP_UID_START, "UID-OF-SLOT-1!", 14) == 0);
 	p = buf + 0x100;
-	CHECK(crcOk(p) && memcmp(p + AP_SSID, "Cafe\0", 5) == 0 && p[AP_CONFIGURED] == 2);
-	CHECK(memcmp(p + AP_UID_START, "UID-OF-SLOT-2!", 14) == 0); // Of the real slot 2, not of the DS network.
+	CHECK(crcOk(p) && p[AP_STATUS] == 0xFF && memcmp(p + AP_UID_START, "UID-OF-SLOT-2!", 14) == 0); // Empty, real ID.
 	p = buf + 0x200;
-	CHECK(crcOk(p) && memcmp(p + AP_SSID, "OldDS\0", 6) == 0 && p[AP_WEP_MODE] == 1 && p[AP_WEP_KEYS] == 0x11);
-	CHECK(p[0xC0] == 192 && p[AP_CONFIGURED] == 4 && memcmp(p + AP_UID_START, "ABCDEFGHIJKLMN", 14) == 0);
+	CHECK(crcOk(p) && memcmp(p + AP_SSID, "Cafe\0", 5) == 0 && p[AP_CONFIGURED] == 4);
+	CHECK(memcmp(p + AP_UID_START, "ABCDEFGHIJKLMN", 14) == 0);
 	CHECK(memcmp(flash + DS, view, 0x300) == 0 && flashWrites == 0);
 	for(u32 i = 0; i < sizeof(g_buf); i++) CHECK(g_buf[i] == 0); // No key left behind.
 
@@ -207,25 +206,25 @@ int main(int argc, char **argv)
 	static u8 other[0x10] = {1, 2, 3};
 	hookWrite(0x1000, 0x10, other); CHECK(flashWrites == 2 && memcmp(flash + 0x1000, other, 0x10) == 0);
 
-	// Three networks: the DS slot isn't shown. A broken one is ignored.
+	// Three networks, the second broken: it stays empty in the game, the others keep their places.
 	makeFlash();
 	dsSlot(0, "OldDS", 0, "UID-OF-SLOT-1!");
 	twlSlot(0, "A", 7); twlSlot(1, "B", 5); twlSlot(2, "C", 4);
 	flash[TWL + 0x200 + 0x150] ^= 1; // Bad CRC of the second part.
 	gameNvramLoad(flashRead);
 	hookRead(DS, 0x300, buf);
-	CHECK(g_stats.networks == 2 && memcmp(buf + AP_SSID, "A", 2) == 0 && memcmp(buf + 0x100 + AP_SSID, "C", 2) == 0);
-	CHECK(memcmp(buf + 0x200 + AP_SSID, "OldDS", 6) == 0);
+	CHECK(g_stats.networks == 2 && memcmp(buf + AP_SSID, "A", 2) == 0 && buf[0x100 + AP_STATUS] == 0xFF);
+	CHECK(memcmp(buf + 0x200 + AP_SSID, "C", 2) == 0);
 
-	// A DS slot for a network of System Settings is shown once.
+	// Jake's case: the game's own slots 2 and 3 hold the same network as System Settings 2. Only System Settings shows.
 	makeFlash();
-	dsSlot(0, "Home", 0, "UID-OF-SLOT-1!");
-	dsSlot(1, "OldDS", 0, "UID-OF-SLOT-2!");
-	twlSlot(0, "Home", 7);
+	dsSlot(1, "Cafe", 0, "UID-OF-SLOT-2!");
+	dsSlot(2, "Cafe", 0, "UID-OF-SLOT-3!");
+	twlSlot(0, "Home", 7); twlSlot(1, "Cafe", 7);
 	gameNvramLoad(flashRead);
 	hookRead(DS, 0x300, buf);
-	CHECK(g_stats.networks == 1 && memcmp(buf + AP_SSID, "Home", 5) == 0 && memcmp(buf + 0x100 + AP_SSID, "OldDS", 6) == 0);
-	CHECK(buf[0x200 + AP_STATUS] == 0xFF);
+	CHECK(g_stats.networks == 2 && memcmp(buf + AP_SSID, "Home", 5) == 0 && memcmp(buf + 0x100 + AP_SSID, "Cafe", 5) == 0);
+	CHECK(buf[0x200 + AP_STATUS] == 0xFF && memcmp(buf + 0x200 + AP_UID_START, "UID-OF-SLOT-3!", 14) == 0);
 
 	// A flash that doesn't look like the one of a DSi or 3DS.
 	makeFlash(); flash[0x20] = 0; flash[0x21] = 0; twlSlot(0, "A", 7);
