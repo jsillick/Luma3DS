@@ -11,10 +11,10 @@
       System Settings, empty where that one is. The game's own DS connections aren't shown, so networks are only
       managed in System Settings. WPA/WPA2 networks appear as open ones. The game only uses them to find the network by
       name, the security is done by us.
-    - Bytes 0xF0-0xFD (the WFC user ID: friend codes) always come from the real slot, and so do the DNS servers
-      (0xC8-0xCF) if the game set some, for Wiimmfi and similar services.
-    - Writes change the virtual slots, so the game's check after writing works. Only the WFC user ID and the DNS
-      servers go to the real DS slot, so the networks of System Settings never change. Other changes made in the
+    - Bytes 0xF0-0xFD (the WFC user ID: friend codes) always come from the real slot, and so do the IP settings
+      (0xC0-0xD0: IP, gateway, DNS servers, subnet) the game set, for Wiimmfi and similar services.
+    - Writes change the virtual slots, so the game's check after writing works. Only the WFC user ID and the IP
+      settings go to the real DS slot, so the networks of System Settings never change. Other changes made in the
       game's Nintendo WFC Settings last until the game is restarted.
     - Without any network in System Settings nothing changes.
 
@@ -44,8 +44,10 @@ typedef u32 GnWord;
 // In a slot.
 #define AP_SSID          (0x40u)
 #define AP_WEP_KEYS      (0x80u)
+#define AP_IP            (0xC0u)  // IP address, gateway, then 0: automatic.
 #define AP_DNS           (0xC8u)  // Primary and secondary DNS server, 0: automatic.
-#define AP_DNS_END       (0xD0u)
+#define AP_SUBNET        (0xD0u)  // Subnet mask as number of bits.
+#define AP_IP_END        (0xD1u)
 #define AP_WEP_MODE      (0xE6u)
 #define AP_STATUS        (0xE7u)  // DS: 00 normal, 01 AOSS, FF unused. DSi: 00 open/WEP, 10 WPA, 13 WPS+WPA, FF unused.
 #define AP_SSID_LENGTH   (0xE8u)  // DSi only.
@@ -205,6 +207,11 @@ static bool isTwlSlot(const u8 *const p)
 }
 
 // The virtual DS slot from a slot of System Settings or a DS slot. The first 0xE6 bytes have the same layout in both.
+static bool isManual(const u8 *const p, const u32 size)
+{
+	return !allBytes(p, size, 0) && !allBytes(p, size, 0xFF);
+}
+
 static void makePage(u8 *const out, const u8 *const src, const bool twl, const u32 index, const u8 *const real)
 {
 	memset(out, 0, PAGE_SIZE);
@@ -225,9 +232,17 @@ static void makePage(u8 *const out, const u8 *const src, const bool twl, const u
 	out[AP_MTU + 1]    = src[AP_MTU + 1];
 	out[AP_STATUS]     = 0;
 	out[AP_CONFIGURED] = BIT(index);
-	// DNS servers set in the game (Wiimmfi and the like) are kept in the real DS slot, see gameNvramFilterWrite().
-	if(crcOk(real) && !allBytes(real + AP_DNS, AP_DNS_END - AP_DNS, 0) && !allBytes(real + AP_DNS, AP_DNS_END - AP_DNS, 0xFF))
-		memcpy(out + AP_DNS, real + AP_DNS, AP_DNS_END - AP_DNS);
+	// IP settings and DNS servers set in the game (Wiimmfi and the like) are kept in the real DS slot, see
+	// gameNvramFilterWrite(). Each over the one of System Settings, unless automatic there.
+	if(crcOk(real))
+	{
+		if(isManual(real + AP_IP, 4))
+		{
+			memcpy(out + AP_IP, real + AP_IP, 8);
+			out[AP_SUBNET] = real[AP_SUBNET];
+		}
+		if(isManual(real + AP_DNS, 8)) memcpy(out + AP_DNS, real + AP_DNS, 8);
+	}
 	memcpy(out + AP_UID_START, real + AP_UID_START, AP_UID_END - AP_UID_START);
 	setCrc(out);
 }
@@ -300,8 +315,8 @@ u32 gameNvramFilterWrite(const GameNvramRead read, const u32 addr, const u8 *con
 	memcpy(g_view.page[page] + offset, data, size);
 	g_stats.writes++;
 
-	// What is kept in the real slot: the DNS servers and the WFC user ID. Not for an empty connection.
-	static const u8 kept[][2] = {{AP_DNS, AP_DNS_END}, {AP_UID_START, AP_UID_END}};
+	// What is kept in the real slot: the IP settings and the WFC user ID. Not for an empty connection.
+	static const u8 kept[][2] = {{AP_IP, AP_IP_END}, {AP_UID_START, AP_UID_END}};
 	const u8 *const view = g_view.page[page];
 	*pageAddr = start + page * PAGE_SIZE;
 	bool changed = false;

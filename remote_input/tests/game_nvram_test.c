@@ -215,7 +215,25 @@ int main(int argc, char **argv)
 	CHECK(memcmp(buf + 0xC8, dns, 8) == 0 && memcmp(buf + AP_SSID, "Home\0", 5) == 0 && crcOk(buf));
 	CHECK(memcmp(buf + AP_UID_START, "NEW-USER-ID-01", 14) == 0);
 	CHECK(allBytes(buf + 0x200 + 0xC8, 8, 0)); // Not for the others.
+	// A fixed IP address, gateway and subnet on connection 3, which the real slot didn't use: kept too.
+	memcpy(page, buf + 0x200, 0x100);
+	static const u8 ip[8] = {192, 168, 1, 50, 192, 168, 1, 1};
+	memcpy(page + 0xC0, ip, 8); page[0xD0] = 24; setCrc(page);
+	makeFlash(); twlSlot(0, "Home", 7); twlSlot(2, "Cafe", 0);
+	gameNvramLoad(flashRead);
+	flashWrites = 0;
+	hookWrite(DS + 0x200, 0x100, page);
+	CHECK(flashWrites == 1 && memcmp(flash + DS + 0x2C0, ip, 8) == 0 && flash[DS + 0x2D0] == 24 && crcOk(flash + DS + 0x200));
+	gameNvramLoad(flashRead);
+	hookRead(DS, 0x300, buf);
+	CHECK(memcmp(buf + 0x2C0, ip, 8) == 0 && buf[0x2D0] == 24 && memcmp(buf + 0x200 + AP_SSID, "Cafe", 5) == 0);
+	CHECK(crcOk(buf + 0x200) && allBytes(buf + 0xC0, 0x11, 0));
+	flashWrites = 2;
+
 	// Back to automatic: System Settings' DNS again.
+	makeFlash(); twlSlot(0, "Home", 7); memcpy(flash + DS + 0xC8, dns, 8); setCrc(flash + DS);
+	gameNvramLoad(flashRead);
+	hookRead(DS, 0x100, buf); CHECK(memcmp(buf + 0xC8, dns, 8) == 0);
 	memcpy(page, buf, 0x100); memset(page + 0xC8, 0, 8); setCrc(page);
 	hookWrite(DS, 0x100, page);
 	CHECK(flashWrites == 3 && allBytes(flash + DS + 0xC8, 8, 0));
