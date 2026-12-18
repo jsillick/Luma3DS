@@ -329,7 +329,15 @@ u32 gameNvramFilterWrite(const GameNvramRead read, const u32 addr, const u8 *con
 // ---------------------------------------------------------------------------------------------------------------------
 
 #ifndef GN_TEST
-#define ORIG(index)  ((FlashFunc)(void*)g_trampoline[index])
+// The trampolines are ARM code in a data array. Called directly, gcc turns the call into a "bl g_trampoline", which
+// stays in Thumb from our Thumb functions. Hiding the address makes it an indirect call with bx, which switches to ARM.
+static inline FlashFunc orig(const u32 index)
+{
+	u32 addr = (u32)g_trampoline[index];
+	__asm__("" : "+r"(addr));
+	return (FlashFunc)addr;
+}
+#define ORIG(index)  orig(index)
 #define HOOK_ATTR    __attribute__((target("arm"), noinline, used))
 #else
 static FlashFunc g_testFuncs[F_COUNT];
