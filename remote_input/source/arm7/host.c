@@ -624,7 +624,9 @@ static void newKeys(u16 *const extKeys, const u16 value)
 	if(g_hostStatus.state != RUNNING) return;
 
 	// Interrupts are handled one after the other so this can't happen while the core is already running.
-	if(REG_VCOUNT <= KEY_LAST_LINE && !spiBusy()) // See newVblank().
+	// Without remote input (Nintendo WFC only) once per frame is enough: Each run takes a while with interrupts off, which
+	// is too long for the sound of some games. See newVblank() for the rest.
+	if(REG_VCOUNT <= KEY_LAST_LINE && !spiBusy() && (g_input || dsrFrame != g_hostStatus.lastRun))
 	{
 		runCore(KEY_LINES);
 		gameNetCheck();
