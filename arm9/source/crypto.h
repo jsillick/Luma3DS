@@ -122,3 +122,5 @@ u32 decryptNusFirm(const Ticket *ticket, Cxi *cxi, u32 ncchSize);
 void setupKeyslots(void);
 void kernel9Loader(Arm9Bin *arm9Section);
 void computePinHash(u8 *outbuf, const u8 *inbuf);
+// Modcrypt of DSi titles (AES-CTR like the DSi does it), in place. size: A multiple of AES_BLOCK_SIZE.
+void twlModcrypt(void *data, u32 size, const u8 *key, const u8 *ctr);
