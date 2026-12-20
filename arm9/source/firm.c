@@ -30,6 +30,7 @@
 #include "fs.h"
 #include "exceptions.h"
 #include "patches.h"
+#include "twl_wifi.h"
 #include "memory.h"
 #include "cache.h"
 #include "emunand.h"
@@ -535,7 +536,11 @@ static void mergeSection0(FirmwareType firmType, u32 firmVersion, bool loadFromS
         CopyKipResult copyRes = copyKip(dst, moduleList[i].src, maxModuleSize, isStockTwlBg);
 
         if (isStockTwlBg)
+        {
             patchTwlBg(copyRes.codeDstAddr, copyRes.codeSize);
+            if (configData.mcuConfigFlags & MCUCFG_FLAG_DS_MODERN_WIFI)
+                addTwlWifi(copyRes.codeDstAddr, copyRes.codeSize);
+        }
 
         dst += copyRes.cxiSize;
         maxModuleSize -= copyRes.cxiSize;
