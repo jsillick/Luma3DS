@@ -60,6 +60,7 @@ enum multiOptions
 #define MCUCFG_FLAGS_AUDIO_ROUTING_SHIFT            2
 #define MCUCFG_FLAGS_AUDIO_ROUTING_MASK             (3u << MCUCFG_FLAGS_AUDIO_ROUTING_SHIFT)
 #define MCUCFG_FLAG_TEMPERATURE_IN_FAHRENHEIT       BIT(4)
+#define MCUCFG_FLAG_DS_MODERN_WIFI                  BIT(7) // Nintendo WFC of DS games over WPA2, read by arm9 when a DS game starts
 
 typedef enum AudioRouting
 {
