@@ -155,11 +155,6 @@ static struct
 	bool linkAnswered;
 	u32 linkTimer;  // Ms until the next question.
 	u32 linkTries;
-
-	// The last one that sent us UDP. Debug reports go there.
-	bool peerValid;
-	u8 peerMac[6];
-	u8 peerIp[4];
 } g_net;
 
 static u32 getBe16(const u8 *const data)
@@ -288,23 +283,6 @@ static void sendDhcp(const u8 type)
 	sendIp(g_broadcastMac, addresses.src, g_broadcastIp, IP_PROTO_UDP, packet, udpSize);
 }
 
-void netBroadcastUdp(const u16 port, const void *const data, const u32 size)
-{
-	static u8 packet[sizeof(Ip) + sizeof(Udp) + 1024] __attribute__((aligned(4))); // Not on the small stack.
-	if(netGetIp() == NULL || size > 1024) return;
-
-	Udp *const udp = (Udp*)&packet[sizeof(Ip)];
-	memcpy(udp + 1, data, size);
-	const u32 udpSize = sizeof(Udp) + size;
-	putBe16(udp->srcPort, port);
-	putBe16(udp->dstPort, port);
-	putBe16(udp->size, udpSize);
-	putBe16(udp->checksum, 0); // Optional for IPv4.
-	sendIp(g_broadcastMac, g_net.ip, g_broadcastIp, IP_PROTO_UDP, packet, udpSize);
-	// Some networks don't pass on broadcasts. Also to the last one that sent us UDP.
-	if(g_net.peerValid) sendIp(g_net.peerMac, g_net.ip, g_net.peerIp, IP_PROTO_UDP, packet, udpSize);
-}
-
 static void startDiscover(void)
 {
 	g_net.state = STATE_DISCOVER;
@@ -324,11 +302,6 @@ void netInit(const u8 mac[6], const u32 seed, const NetSendFunc send, const NetU
 	g_net.ipId   = seed>>8;
 
 	startDiscover();
-}
-
-u32 netGetState(void)
-{
-	return g_net.state;
 }
 
 bool netIsLost(void)
@@ -486,12 +459,6 @@ static void handleIp(const u8 srcMac[6], const u8 *const data, const u32 size)
 	const u8 *const contents = data + headerSize;
 	const u32 contentsSize = fullSize - headerSize;
 	const bool forUs = netGetIp() != NULL && memcmp(ip->dst, g_net.ip, 4) == 0;
-	if(ip->protocol == IP_PROTO_UDP && forUs && contentsSize >= sizeof(Udp) && getBe16(contents + 2) != DHCP_CLIENT_PORT)
-	{
-		memcpy(g_net.peerMac, srcMac, 6);
-		memcpy(g_net.peerIp, ip->src, 4);
-		g_net.peerValid = true;
-	}
 	if(ip->protocol == IP_PROTO_UDP)                handleUdp(ip, contents, contentsSize, forUs);
 	else if(ip->protocol == IP_PROTO_ICMP && forUs) handlePing(srcMac, ip, contents, contentsSize);
 }

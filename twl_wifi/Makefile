@@ -4,15 +4,13 @@ endif
 
 include $(DEVKITARM)/base_rules
 
-# Modern Wi-Fi (WPA2) for Nintendo WFC of DS games. A flat binary that gets embedded into the Arm9 part of Luma:
+# Modern Wi-Fi (WPA/WPA2) for Nintendo WFC of DS games. A flat binary that gets embedded into the Arm9 part of Luma:
 #  twl_wifi: Runs on the ARM7 next to the game
 BUILD	:=	build
 OUT		:=	bin
 
-# 1: Status reports over the network, see game_net.h.
-GAME_NET_DEBUG_REPORTS ?= 0
 CFLAGS	:=	-g -O2 -DNDEBUG -std=gnu11 -Wall -Wextra -Werror -ffreestanding -fomit-frame-pointer \
-			-ffunction-sections -fdata-sections -Iinclude -DGAME_NET_DEBUG_REPORTS=$(GAME_NET_DEBUG_REPORTS)
+			-ffunction-sections -fdata-sections -Iinclude
 LDFLAGS	:=	-g -nostdlib -Wl,--gc-sections
 # Only memcpy() and similar from newlib. There is no startup code and no system
 LIBS	:=	-lc -lgcc

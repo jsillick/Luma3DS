@@ -172,28 +172,6 @@ enum
 #define ST16(off)  (*(vu16*)(g_status + (off)))
 #define ST32(off)  (*(vu32*)(g_status + (off)))
 
-// What g_shared.net[] contains.
-typedef enum
-{
-	GN_STAT_FLAGS    = 0, // See GN_FLAG_*.
-	GN_STAT_SCANS    = 1, // Scans we answered with our network.
-	GN_STAT_CONNECTS = 2,
-	GN_STAT_RECEIVED = 3,
-	GN_STAT_SENT     = 4,
-	GN_STAT_DROPPED  = 5, // Bits 0-15: received, 16-31: sent.
-	GN_STAT_REQUESTS = 6, // Requests that reached our functions.
-	GN_STAT_LAST     = 7  // Bits 0-7: Last API ID, 8-15: last error code we returned.
-} GnStat;
-
-#define GN_FLAG_GAME      BIT(0) // One of the tested games.
-#define GN_FLAG_TABLE     BIT(1) // Found in RAM.
-#define GN_FLAG_VRAM      BIT(2) // Found in VRAM.
-#define GN_FLAG_FUNCS     BIT(3) // Found the functions for answering the ARM9.
-#define GN_FLAG_REPORTS   BIT(4) // Found the buffer for reports in interrupts.
-#define GN_FLAG_SCANNED   BIT(5)
-#define GN_FLAG_CONNECTED BIT(6)
-#define GN_FLAG_GAVE_UP   BIT(7) // No table found.
-
 typedef void (*WmRequestFunc)(void *msg);
 typedef void* (*GetBufferFunc)(void);
 typedef void (*ReturnResultFunc)(void *buf);
@@ -262,21 +240,6 @@ static void callOrig(const u32 id, void *const msg)
 	GN_CALL_ORIG(id, msg);
 }
 
-static void stat(const GnStat index, const u32 add)
-{
-	g_shared.net[index] += add;
-}
-
-static void setFlag(const u32 flag)
-{
-	g_shared.net[GN_STAT_FLAGS] |= flag;
-}
-
-static void clearFlag(const u32 flag)
-{
-	g_shared.net[GN_STAT_FLAGS] &= ~flag;
-}
-
 // ---------------------------------------------------------------------------------------------------------------------
 // Answers to the ARM9.
 // ---------------------------------------------------------------------------------------------------------------------
@@ -287,7 +250,6 @@ static u8* cbBegin(const u32 apiId, const u32 error)
 	memset(cb, 0, 0x80);
 	put16(cb, apiId);
 	put16(cb + 2, error);
-	g_shared.net[GN_STAT_LAST] = apiId | error<<8;
 	return cb;
 }
 
@@ -352,7 +314,6 @@ static void endConnection(void)
 	if(!g_connected) return;
 	g_connected = false;
 	gameNetEnable(false);
-	clearFlag(GN_FLAG_CONNECTED);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -376,7 +337,6 @@ static void captureBuffers(void *const msg)
 
 static void hInitialize(void *const msg)
 {
-	stat(GN_STAT_REQUESTS, 1);
 	captureBuffers(msg);
 	endConnection();
 	callOrig(WM_APIID_INITIALIZE, msg);
@@ -385,7 +345,6 @@ static void hInitialize(void *const msg)
 
 static void hEnable(void *const msg)
 {
-	stat(GN_STAT_REQUESTS, 1);
 	captureBuffers(msg);
 	endConnection();
 	callOrig(WM_APIID_ENABLE, msg);
@@ -394,14 +353,12 @@ static void hEnable(void *const msg)
 
 static void hReset(void *const msg)
 {
-	stat(GN_STAT_REQUESTS, 1);
 	endConnection();
 	callOrig(WM_APIID_RESET, msg);
 }
 
 static void hEnd(void *const msg)
 {
-	stat(GN_STAT_REQUESTS, 1);
 	g_shared.netWanted = 0;
 	g_scanHeld = false;
 	endConnection();
@@ -410,7 +367,6 @@ static void hEnd(void *const msg)
 
 static void hPowerOff(void *const msg)
 {
-	stat(GN_STAT_REQUESTS, 1);
 	g_shared.netWanted = 0;
 	g_scanHeld = false;
 	endConnection();
@@ -438,7 +394,6 @@ static void answerScan(void *const msg, const bool held);
 
 static void hStartScanEx(void *const msg)
 {
-	stat(GN_STAT_REQUESTS, 1);
 	answerScan(msg, false);
 }
 
@@ -517,7 +472,6 @@ static void answerScan(void *const msg, const bool held)
 	ST16(WMST_scan_channel) = get16(req + SCANEX_channelList);
 	ST16(WMST_state)        = WM_STATE_SCAN;
 	g_scanned = true;
-	setFlag(GN_FLAG_SCANNED);
 
 	u32 ssidSize = get16(req + SCANEX_ssidLength);
 	if(ssidSize > 32) ssidSize = 32;
@@ -539,7 +493,6 @@ static void answerScan(void *const msg, const bool held)
 		writeBssDesc(scanBuf, &ap, apSsidSize);
 		put32(cb + 16, GN_ADDR(scanBuf));
 		put16(cb + 80, linkLevel(ap.snr));
-		stat(GN_STAT_SCANS, 1);
 	}
 	put16(cb + 8, found ? WM_STATECODE_PARENT_FOUND : WM_STATECODE_PARENT_NOT_FOUND);
 	put16(cb + 10, get16(req + SCANEX_channelList) & channels);
@@ -549,7 +502,6 @@ static void answerScan(void *const msg, const bool held)
 
 static void hEndScan(void *const msg)
 {
-	stat(GN_STAT_REQUESTS, 1);
 	if(!g_scanned)
 	{
 		callOrig(WM_APIID_END_SCAN, msg);
@@ -568,7 +520,6 @@ static void hEndScan(void *const msg)
 // Our network: We are already connected. Anything else, for example another DS, goes to the original.
 static void hStartConnect(void *const msg)
 {
-	stat(GN_STAT_REQUESTS, 1);
 	const u8 *const req = (const u8*)msg;
 	const GnWord pinfoAddr = get32(req + CONN_pInfo);
 	const u8 *const pinfo = (const u8*)GN_PTR(pinfoAddr);
@@ -610,14 +561,11 @@ static void hStartConnect(void *const msg)
 
 	g_connected = true;
 	gameNetEnable(true);
-	setFlag(GN_FLAG_CONNECTED);
-	stat(GN_STAT_CONNECTS, 1);
 	sendConnectInd(WM_STATECODE_CONNECTED, ap.bssid);
 }
 
 static void hDisconnect(void *const msg)
 {
-	stat(GN_STAT_REQUESTS, 1);
 	if(!g_connected)
 	{
 		callOrig(WM_APIID_DISCONNECT, msg);
@@ -649,7 +597,6 @@ static void hDisconnect(void *const msg)
 // The data starts with an LLC header. It is dropped if the queue is full, like on a busy radio.
 static void hSetDcfData(void *const msg)
 {
-	stat(GN_STAT_REQUESTS, 1);
 	if(!g_connected)
 	{
 		callOrig(WM_APIID_SET_DCF_DATA, msg);
@@ -664,16 +611,12 @@ static void hSetDcfData(void *const msg)
 
 	static const u8 llc[6] = {0xAA, 0xAA, 0x03, 0, 0, 0};
 	if(size > LLC_SIZE && isMainRam(addr) && memcmp(data, llc, sizeof(llc)) == 0)
-	{
-		if(gameNetQueue(req + DCFDATA_destAdr, (u32)data[6]<<8 | data[7], data + LLC_SIZE, size - LLC_SIZE))
-			stat(GN_STAT_SENT, 1);
-	}
+		gameNetQueue(req + DCFDATA_destAdr, (u32)data[6]<<8 | data[7], data + LLC_SIZE, size - LLC_SIZE);
 	cbSimple(WM_APIID_SET_DCF_DATA, WM_ERRCODE_SUCCESS);
 }
 
 static void hEndDcf(void *const msg)
 {
-	stat(GN_STAT_REQUESTS, 1);
 	if(!g_connected)
 	{
 		callOrig(WM_APIID_END_DCF, msg);
@@ -799,7 +742,6 @@ static void findReportBuffer(const u32 *const get)
 			g_busy      = (vu16*)GN_PTR(get[i + 2]);
 			g_bufferPtr = (const u8*)GN_PTR(get[i + 3] + (get[j - 1] & 0xFFF));
 			g_mutex     = (const vu32*)GN_PTR(get[i + 1]);
-			setFlag(GN_FLAG_REPORTS);
 		}
 		return;
 	}
@@ -831,7 +773,6 @@ static void findFunctions(void)
 
 	g_returnResult = (ReturnResultFunc)GN_PTR(found[1]);
 	g_getBuffer    = (GetBufferFunc)GN_PTR(found[0]);
-	setFlag(GN_FLAG_FUNCS);
 	findReportBuffer((const u32*)GN_PTR(found[0]));
 }
 
@@ -876,7 +817,6 @@ static void findTable(void)
 		if(g_haveOrig ? isOurTable(table) : isOriginalTable(table))
 		{
 			g_ramTable = table;
-			setFlag(GN_FLAG_TABLE);
 			return;
 		}
 	}
@@ -886,7 +826,7 @@ static void findTable(void)
 	if(++g_scanRange < numRanges) return;
 	g_scanRange = 0;
 	g_findDelay = FIND_DELAY;
-	if(++g_findTries >= FIND_TRIES) setFlag(GN_FLAG_GAVE_UP);
+	g_findTries++;
 }
 
 // The copy that is used. Only there while the game's wireless library runs.
@@ -899,7 +839,6 @@ static void checkVram(void)
 		g_vramTable    = NULL;
 		g_vramChecked  = false;
 		g_vramPos      = EXT_START;
-		clearFlag(GN_FLAG_VRAM);
 	}
 	if(vramStat == 0 || !g_haveOrig) return;
 
@@ -914,7 +853,6 @@ static void checkVram(void)
 			if(isOurTable(table))
 			{
 				g_vramTable = table;
-				setFlag(GN_FLAG_VRAM);
 				break;
 			}
 		}
@@ -980,21 +918,6 @@ static void deliver(void)
 	*g_busy |= BIT(0); // The ARM9 clears it.
 	REG_IPC_FIFO_SEND = cbAddr<<6 | 10; // Channel of the WM library.
 	gameNetPop();
-	stat(GN_STAT_RECEIVED, 1);
-}
-
-static void updateStats(void)
-{
-	const GameNetStats *const stats = gameNetGetStats();
-	g_shared.net[GN_STAT_DROPPED] = (stats->rxDropped & 0xFFFFu) | stats->txDropped<<16;
-}
-
-void gameWmDebug(u32 *const out)
-{
-	out[0] = (u32)g_ramTable;
-	out[1] = (u32)g_vramTable;
-	out[2] = g_findTries | g_scanRange<<8 | g_game<<16 | (u32)g_haveOrig<<24 | (u32)g_lastVramStat<<28;
-	out[3] = (u32)g_status;
 }
 
 void gameNetCheck(void)
@@ -1002,7 +925,6 @@ void gameNetCheck(void)
 #ifndef GN_TEST
 	if(g_game == 0) g_game = (isTestedGame() ? 1 : 2);
 	if(g_game != 1) return;
-	setFlag(GN_FLAG_GAME);
 
 	bool haveNetworks = false;
 	for(u32 i = 0; i < DSW_MAX_NETWORKS; i++) haveNetworks |= g_shared.networks[i].ssidSize != 0;
@@ -1015,7 +937,6 @@ void gameNetCheck(void)
 	{
 		g_ramTable = NULL;
 		g_findTries = 0;
-		clearFlag(GN_FLAG_TABLE);
 		return;
 	}
 	useTable(g_ramTable);
@@ -1026,5 +947,4 @@ void gameNetCheck(void)
 		checkHeldScan();
 		deliver();
 	}
-	updateStats();
 }

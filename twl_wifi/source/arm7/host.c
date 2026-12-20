@@ -8,7 +8,6 @@
 #include <string.h>
 #include "types.h"
 #include "platform.h"
-#include "drivers/tmio.h"
 #include "launcher.h"
 #include "wifi/game_net.h"
 
@@ -17,7 +16,6 @@
 #define REG_SPICNT      (*(vu16*)0x040001C0)
 #define REG_SPIDATA     (*(vu16*)0x040001C2)
 #define REG_IME         (*(vu32*)0x04000208)
-#define REG_GPIO_WIFI   (*(vu16*)0x04004C04)
 #define SPI_BUSY        BIT(7)
 
 #define START_FRAME     (300u) // The game has finished its startup checks by then.
@@ -57,24 +55,12 @@ static void leaveCriticalSection(const int old)
 // IDLE: Waiting until the game uses Nintendo WFC. The core stays offline then.
 enum { WAITING, CONNECTING, RUNNING, OFF, IDLE };
 
-typedef struct
+static struct
 {
-	u32 portsel, clock, option, mask, gpio;
-} WifiRegs;
-
-// For debugging. No network names, keys or addresses in here.
-struct
-{
-	u32 magic;
-	u32 frame, state;
+	u32 state;
 	u32 networks;     // Bits 0-2: Usable settings found.
-	u32 keyCalls, lastRun, vblankRuns, connectFrames;
-	u32 maskChanges;  // Somebody else has used the controller while we were running.
-	WifiRegs boot;    // Before the game has started.
-	WifiRegs start;   // After START_FRAME. Different if the game has started the Wi-Fi chip itself.
-	WifiRegs now;
-	u32 wl[9];        // See dswWl.
-} g_hostStatus = {.magic = 0x54534844}; // "DHST"
+	u32 lastRun, connectFrames;
+} g_hostStatus;
 
 static DswHostConfig g_config;
 static bool g_wlPatched = false;
@@ -82,16 +68,6 @@ static u32 g_startFailures;     // Value of g_shared.failures when this session 
 static bool g_worked = false;
 static volatile bool g_coreRuns = false;
 static u32 g_lostFailures;      // Value of g_shared.failures when the connection was lost.
-
-static void readRegs(WifiRegs *const out)
-{
-	const Tmio *const regs = getTmioRegs(0);
-	out->portsel = regs->sd_portsel;
-	out->clock   = regs->sd_clk_ctrl;
-	out->option  = regs->sd_option;
-	out->mask    = regs->sd_status_mask;
-	out->gpio    = REG_GPIO_WIFI;
-}
 
 static u8 spi(const u8 val)
 {
@@ -225,16 +201,6 @@ static void startSession(void)
 	g_hostStatus.state = CONNECTING;
 }
 
-static void updateStatus(void)
-{
-	const u32 mask = g_hostStatus.now.mask;
-	readRegs(&g_hostStatus.now);
-	if(g_hostStatus.state == RUNNING && mask != g_hostStatus.now.mask) g_hostStatus.maskChanges++;
-
-	g_hostStatus.frame = dswFrame;
-	memcpy(g_hostStatus.wl, &dswWl, sizeof(g_hostStatus.wl));
-}
-
 // Never stop the game completely. It may show an error if the ARM7 doesn't answer for some seconds. Also called while
 // waiting for the next try. The core returns immediately then.
 static void connect(void)
@@ -271,7 +237,6 @@ static void newVblank(void)
 	{
 		case WAITING:
 			if(dswFrame < START_FRAME) break;
-			readRegs(&g_hostStatus.start);
 			g_hostStatus.state = IDLE;
 			break;
 
@@ -295,17 +260,12 @@ static void newVblank(void)
 				g_hostStatus.state = IDLE;
 				break;
 			}
-			if(dswFrame - g_hostStatus.lastRun > 2)
-			{
-				runCore(VBLANK_LINES);
-				g_hostStatus.vblankRuns++;
-			}
+			if(dswFrame - g_hostStatus.lastRun > 2) runCore(VBLANK_LINES);
 			// For example after the HOME Menu dialog of the 3DS. It stops everything here, including us.
 			if(!g_shared.connected) lostConnection();
 			break;
 	}
 	if(g_hostStatus.state == RUNNING || g_hostStatus.state == CONNECTING || g_hostStatus.state == IDLE) gameNetCheck();
-	updateStatus();
 }
 
 // Called where the game writes its buttons for the ARM9 code (see launcher.c), which happens early in each frame. That
@@ -314,7 +274,6 @@ static void newKeys(u16 *const extKeys, const u16 value)
 {
 	g_config.keys(extKeys, value);
 
-	g_hostStatus.keyCalls++;
 	if(g_hostStatus.state != RUNNING) return;
 
 	// Interrupts are handled one after the other so this can't happen while the core is already running. Once per frame
@@ -347,32 +306,15 @@ bool hostHasNetworks(void)
 	return g_hostStatus.networks != 0;
 }
 
-// See gameNetSetDebug().
-static void debugFill(u32 *const out)
-{
-	out[2]  = *(vu32*)0x027FFE0C; // Game code.
-	out[3]  = dswFrame | g_hostStatus.state<<24;
-	for(u32 i = 0; i < 8; i++) out[4 + i] = g_shared.net[i];
-	gameWmDebug(&out[12]);
-	out[16] = g_hostStatus.keyCalls;
-	out[17] = g_hostStatus.vblankRuns;
-	out[117] = valueBits;
-	out[210] = *(vu16*)((valueBits & isSdk5) ? 0x02FFFFFA : 0x027FFFFA); // Main memory the game has found, 1: 4 MB.
-	out[118] = g_shared.stackUsed;
-	out[119] = g_shared.keyLines;
-}
-
 void hostInit(DswHostConfig *const config)
 {
 	g_config = *config;
 	valueBits = config->sdk5 ? isSdk5 : 0;
 	g_shared.offline = 1; // Before the core runs for the first time.
 
-	readRegs(&g_hostStatus.boot);
 	loadNetworks();
 	addRandom();
 
 	config->newVblank = newVblank;
 	config->newKeys   = newKeys;
-	gameNetSetDebug(debugFill);
 }

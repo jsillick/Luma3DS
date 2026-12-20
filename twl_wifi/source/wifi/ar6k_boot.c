@@ -178,43 +178,21 @@ static u32 bmiSetRegBits(const u32 addr, const u32 bits)
 }
 
 
-// Test only: Is the firmware still there?
-static u32 dumpRam(volatile u32 *const out)
-{
-	static const u32 addrs[4] = {AR6K_HOST_INTEREST + HI_BOARD_DATA_INITED, 0x524C00, 0x527000, 0x53FE18};
-	for(u32 i = 0; i < 4; i++)
-	{
-		u32 val;
-		TRY(AR6K_diagRead32(addrs[i], &val));
-		out[i] = val;
-	}
-
-	return 0;
-}
-
 // Same steps as calico (devkitPro) and DSiWifi (Max Thomas).
 // Restarts what is in the RAM of the chip.
-static u32 restart(Ar6kBootInfo *const info)
+static u32 restart(void)
 {
-	*info = (Ar6kBootInfo){0};
-	info->step = 1;
-	TRY(AR6K_diagRead32(SOC_CHIP_ID, &info->chipId));
 
 	// Back to the boot ROM. The RAM keeps its contents.
-	if(g_shared.failures == 0) TRY(dumpRam(&g_shared.ram[0]));
-
-	info->step = 2;
 	TRY(AR6K_diagWrite32(SOC_RESET_CONTROL, RESET_COLD));
 	TIMER_sleepMs(8);
 	u32 cause;
 	TRY(AR6K_diagRead32(SOC_RESET_CAUSE, &cause));
 	if((cause & 7u) != 2) return AR6K_ERR_RESET;
 
-	info->step = 3;
 	u32 version, type;
 	TRY(AR6K_bmiGetTargetId(&version, &type));
 
-	info->step = 4;
 	TRY(bmiWriteMem32(AR6K_HOST_INTEREST + HI_APP_HOST_INTEREST, 2));
 	TRY(bmiSetRegBits(SOC_LOCAL_SCRATCH0, 1u<<3));
 	TRY(bmiSetRegBits(SOC_SYSTEM_SLEEP, 1));
@@ -222,16 +200,13 @@ static u32 restart(Ar6kBootInfo *const info)
 	TRY(bmiWriteReg(SOC_CPU_CLOCK, 0));
 
 
-	info->step = 5;
 	TRY(bmiWriteMem32(AR6K_HOST_INTEREST + HI_MBOX_IO_BLOCK_SIZE, AR6K_BLOCK_SIZE));
 	TRY(bmiWriteMem32(AR6K_HOST_INTEREST + HI_MBOX_YIELD_LIMIT, 0x63));
 
-	info->step = 6;
 	const u32 cmd = BMI_DONE;
 	TRY(bmiCmd(&cmd, 1, NULL, 0));
 
 	coBlock(false);
-	info->step = 7;
 	const u32 start = getMs();
 	while(1)
 	{
@@ -243,19 +218,16 @@ static u32 restart(Ar6kBootInfo *const info)
 		TIMER_sleepMs(1);
 	}
 
-	info->step = 8;
-	TRY(AR6K_diagRead32(AR6K_HOST_INTEREST + HI_BOARD_DATA, &info->boardData));
-	TRY(AR6K_diagRead32(info->boardData + BOARD_VERSION, &info->boardVersion));
-	return (info->boardVersion>>24 == 0x60 ? 0 : AR6K_ERR_BOARD);
+	u32 boardData, boardVersion;
+	TRY(AR6K_diagRead32(AR6K_HOST_INTEREST + HI_BOARD_DATA, &boardData));
+	TRY(AR6K_diagRead32(boardData + BOARD_VERSION, &boardVersion));
+	return (boardVersion>>24 == 0x60 ? 0 : AR6K_ERR_BOARD);
 }
 
-u32 AR6K_restartFirmware(Ar6kBootInfo *const info)
+u32 AR6K_restartFirmware(void)
 {
 	// Only restarts the firmware that the 3DS side has left in the chip's RAM. AR6K_powerOn() and AR6K_sdioInit() don't
-	// damage it (test 18). The 3DS side has already run it before, so restarting it again after our own use should work
-	// the same way (only tested in the simulator). There is no copy of
-	// the firmware in our memory to upload instead: It cost up to 64 KB of RAM, which a DS or DSi doesn't have to spare.
-	// The same in DS and DSi mode. In DS mode AR6K_powerOn() first takes the chip back from the radio of the DS, which
-	// doesn't touch the RAM either (test 18). Not tested on a console in DS mode yet.
-	return restart(info);
+	// damage it, and in DS mode AR6K_powerOn() first takes the chip back from the radio of the DS, which doesn't touch the
+	// RAM either. There is no copy of the firmware in our memory to upload instead: It would cost up to 64 KB of RAM.
+	return restart();
 }

@@ -36,13 +36,6 @@ extern "C"
 // Chip RAM with parameters shared between the firmware and us.
 #define AR6K_HOST_INTEREST  (0x520000u)
 
-typedef struct
-{
-	u32 step;        // Last step started.
-	u32 chipId;
-	u32 boardData;   // Chip address of the board data (EEPROM copy).
-	u32 boardVersion;
-} Ar6kBootInfo;
 
 
 // Reads 4 bytes from the mailbox.
@@ -53,7 +46,7 @@ u32 AR6K_bmiGetTargetId(u32 *const version, u32 *const type);
 
 // Restarts the firmware that the 3DS system left in the chip's RAM. We never upload a firmware ourselves.
 // Function 1 must be enabled.
-u32 AR6K_restartFirmware(Ar6kBootInfo *const info);
+u32 AR6K_restartFirmware(void);
 
 #ifdef __cplusplus
 } // extern "C"

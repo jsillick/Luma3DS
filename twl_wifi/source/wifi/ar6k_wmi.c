@@ -227,7 +227,6 @@ static_assert(sizeof(DataHeader) == 24, "Error: DataHeader has the wrong size!")
 
 
 static u8 g_mac[6] = {0};
-static u16 g_lastEvent = 0;
 
 static const u8 g_snapHeader[6] = {0xAA, 0xAA, 0x03, 0x00, 0x00, 0x00};
 static const u8 g_wpaId[4] = {0x00, 0x50, 0xF2, 0x01}; // Vendor specific element of WPA1.
@@ -251,7 +250,6 @@ static u32 nextEvent(u16 *const id, const u8 **const data, u32 *const size, cons
 	*id   = *(const u16*)packet.data;
 	*data = packet.data + 2;
 	*size = packet.size - 2;
-	g_lastEvent = *id;
 
 	return 0;
 }
@@ -273,7 +271,6 @@ u32 AR6K_wmiStart(void)
 {
 	const u8 *data;
 	u32 size;
-	g_lastEvent = 0;
 	TRY(waitEvent(EVENT_READY, &data, &size));
 	if(size < sizeof(g_mac)) return AR6K_ERR_PROTOCOL;
 	memcpy(g_mac, data, sizeof(g_mac));
@@ -284,7 +281,7 @@ u32 AR6K_wmiStart(void)
 	u32 appArea;
 	TRY(AR6K_diagRead32(AR6K_HOST_INTEREST, &appArea));
 	if(appArea < CHIP_RAM_START || appArea >= CHIP_RAM_END) return AR6K_ERR_PROTOCOL;
-	TRY(AR6K_diagWrite32(appArea, (curTry()->variant & 2u ? 2 : 3)));
+	TRY(AR6K_diagWrite32(appArea, (wifiVariant() & 2u ? 2 : 3)));
 
 	const u32 dbgLogOff[3] = {EXT_DBGLOG_CONFIG, 0xFFFFFFFFu, 0};
 	TRY(sendCmd(CMD_EXTENSION, dbgLogOff, sizeof(dbgLogOff)));
@@ -298,10 +295,6 @@ const u8* AR6K_wmiGetMac(void)
 	return g_mac;
 }
 
-u16 AR6K_wmiGetLastEvent(void)
-{
-	return g_lastEvent;
-}
 
 static u32 setBssFilter(const u8 filter)
 {
@@ -507,7 +500,6 @@ static void parseEvent(const u8 *const data, const u32 size, Ar6kEthPacket *cons
 	const u16 id = *(const u16*)data;
 	const u8 *const params = data + 2;
 	const u32 paramsSize = size - 2;
-	g_lastEvent = id;
 
 	if(id == EVENT_CONNECT && paramsSize >= sizeof(ConnectEvent))
 	{
@@ -524,10 +516,6 @@ static void parseEvent(const u8 *const data, const u32 size, Ar6kEthPacket *cons
 	{
 		out->kind = AR6K_PACKET_ERROR;
 		out->type = *(const u16*)params;
-
-		DswTry *const t = curTry();
-		if(t->numRejected < 2) t->rejected[t->numRejected] = out->type | (paramsSize > 2 ? (u32)params[2]<<16 : 0);
-		t->numRejected++;
 	}
 }
 
@@ -585,7 +573,7 @@ u32 AR6K_wmiSync(void)
 
 static u32 sendKey(const AddKey *const params)
 {
-	return sendCmd(CMD_ADD_CIPHER_KEY, params, (curTry()->variant & 1u ? offsetof(AddKey, mac) : sizeof(AddKey)));
+	return sendCmd(CMD_ADD_CIPHER_KEY, params, (wifiVariant() & 1u ? offsetof(AddKey, mac) : sizeof(AddKey)));
 }
 
 u32 AR6K_wmiSetPairwiseKey(const u8 *const key, const u8 keySize)

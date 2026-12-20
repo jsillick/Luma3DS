@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /*
-    Modern Wi-Fi (WPA2) for Nintendo WFC of DS games. Runs on the ARM7 next to the game.
+    Modern Wi-Fi (WPA/WPA2) for Nintendo WFC of DS games. Runs on the ARM7 next to the game.
 
     There are no threads and we must not use any of the game's hardware (timers, DMA, interrupts). So everything runs on
     a separate stack that gets a bit of time once per frame. The LCD's line counter is the only clock.
@@ -15,7 +15,6 @@
 #define REG_VCOUNT     (*(vu16*)0x04000006)
 #define LINES          (263u)
 #define STACK_WORDS    (0x2000u / 4)
-#define STACK_PATTERN  (0x5AC3C35Au)
 #define RETRY_MS       (5000u)
 #define STABLE_MS      (60000u)
 #define RESTART_MS     (5000u)
@@ -41,12 +40,6 @@ static u32 elapsedLines(void)
 
 static void publish(void)
 {
-	const WifiStatus *const status = wifiGetStatus();
-	g_shared.step             = status->step;
-	g_shared.bootStep         = status->bootStep;
-	g_shared.disconnectReason = status->disconnectReason;
-	if(status->rejectedCmd != 0) g_shared.rejectedCmd = status->rejectedCmd; // Keep it for the next tries.
-
 	const u8 *const ip = wifiGetIp();
 	if(ip != NULL) for(u32 i = 0; i < 4; i++) g_shared.ip[i] = ip[i];
 	g_shared.connected = ip != NULL;
@@ -68,7 +61,6 @@ static void countFrames(void)
 	if(line < g_lastLine)
 	{
 		g_shared.frames++;
-		g_shared.blockFrames++;
 	}
 	g_lastLine = line;
 }
@@ -185,20 +177,20 @@ static bool isConfigured(void)
 	return false;
 }
 
-DswTry* curTry(void)
+// See wifiVariant().
+static u32 g_variant = 0;
+
+u32 wifiVariant(void)
 {
-	const u32 num = g_shared.numTries;
-	return (DswTry*)&g_shared.tries[num == 0 ? 0 : (num > DSW_MAX_TRIES ? DSW_MAX_TRIES : num) - 1];
+	return g_variant;
 }
 
 static void coMain(void)
 {
-	u32 variant = 0;
 	bool worked = false;
 	// After losing the connection. The game gets slower during each try, so wait longer each time.
 	static const u8 retrySeconds[5] = {0, 5, 15, 30, 60};
 	u32 retries = 0;
-	if(!isConfigured()) g_shared.error = DSW_ERR_NO_CONFIG;
 
 	while(true)
 	{
@@ -214,16 +206,10 @@ static void coMain(void)
 			continue;
 		}
 
-		const u32 start = g_shared.frames;
-		g_shared.numTries++;
-		memset(curTry(), 0, sizeof(DswTry));
-		curTry()->variant = variant;
 		bool broken = false;
 		u32 res = wifiStart();
 		if(res == 0)
 		{
-			g_shared.connectFrames = g_shared.frames - start;
-			g_shared.maxLines = 0;
 			worked = true;
 
 			const u32 connected = getMs();
@@ -256,18 +242,9 @@ static void coMain(void)
 
 		coBlock(false);
 
-		// Keep the state for debugging. wifiStart() and wifiUpdate() already turned everything off.
+		// wifiStart() and wifiUpdate() already turned everything off.
 		if(isKeyExchange()) g_keysFailed = true;
-		g_shared.error     = res;
-		g_shared.errorStep = wifiGetStatus()->step;
-		curTry()->error = res;
-		curTry()->step  = wifiGetStatus()->step;
-		if(!worked) variant = (variant + 1) % 4;
-		if(g_shared.failures == 0)
-		{
-			g_shared.firstError = res;
-			g_shared.firstStep  = wifiGetStatus()->step<<8 | wifiGetStatus()->bootStep;
-		}
+		if(!worked) g_variant = (g_variant + 1) % 4;
 		g_shared.failures++;
 
 		u32 delay = RETRY_MS;
@@ -282,18 +259,6 @@ static void coMain(void)
 	}
 }
 
-// See gameNetSetDebugDefault(). Like the one in host.c.
-static void debugFill(u32 *const out)
-{
-	out[2] = *(vu32*)0x027FFE0C; // Game code.
-	out[3] = g_shared.frames & 0xFFFFFFu;
-	for(u32 i = 0; i < 8; i++) out[4 + i] = g_shared.net[i];
-	gameWmDebug(&out[12]);
-	if(g_shared.hostDebug != NULL) g_shared.hostDebug(out);
-	out[118] = g_shared.stackUsed;
-	out[119] = g_shared.keyLines;
-}
-
 void run(uint32_t lines)
 {
 	const u32 frames = (lines>>16 == 0 ? 1 : (lines>>16) - 1); // See DSW_RUN().
@@ -303,18 +268,12 @@ void run(uint32_t lines)
 	// The host may still give the time for connecting in the first frame after the connection is up.
 	if(g_shared.connected) g_budget = (lines < CONNECTED_MAX_LINES ? lines : CONNECTED_MAX_LINES);
 	else                   g_budget = (isUrgent() ? URGENT_LINES : CONNECT_LINES);
-	const bool keys = isKeyExchange();
 	g_shared.frames += frames;
 
-	const bool first = g_sp == NULL;
-	if(first)
+	if(g_sp == NULL)
 	{
 		g_shared.netCheck = gameNetCheck;
 		g_shared.netMagic = DSW_NET_MAGIC;
-		gameNetSetDebugDefault(debugFill);
-		g_shared.debugMagic = DSW_DEBUG_MAGIC;
-
-		for(u32 i = 0; i < STACK_WORDS; i++) g_stack[i] = STACK_PATTERN;
 
 		// What coSwitch() expects: r4-r11 and the address to continue at.
 		u32 *const sp = &g_stack[STACK_WORDS - 9];
@@ -323,22 +282,4 @@ void run(uint32_t lines)
 		g_sp = sp;
 	}
 	coSwitch(&g_hostSp, g_sp);
-
-	// Check a bit of the stack per frame.
-	static u32 unused = 0;
-	for(u32 i = 0; i < 16; i++)
-	{
-		if(unused < STACK_WORDS && g_stack[unused] == STACK_PATTERN) unused++;
-		else
-		{
-			g_shared.stackUsed = (STACK_WORDS - unused) * 4;
-			unused = 0;
-			break;
-		}
-	}
-
-	const u32 used = elapsedLines();
-	g_shared.lines = used;
-	if(keys) g_shared.keyLines += used;
-	if(!first && used > g_shared.maxLines) g_shared.maxLines = used;
 }

@@ -97,9 +97,6 @@ u32 AR6K_wmiSync(void);
 u32 AR6K_wmiSetPairwiseKey(const u8 *const key, const u8 keySize);
 u32 AR6K_wmiSetGroupKey(const u8 index, const u8 *const key, const u8 keySize, const u8 rsc[8]);
 
-// ID of the last received event for debugging.
-u16 AR6K_wmiGetLastEvent(void);
-
 #ifdef __cplusplus
 } // extern "C"
 #endif

@@ -16,8 +16,9 @@ void coPoll(void);
 // Call this instead if there is nothing to do until the chip has something for us.
 void coWait(void);
 
-// Test only.
-DswTry* curTry(void);
+// Bit 0: Short command for the keys, bit 1: protocol version 2 instead of 3. Changes after each failed try until one
+// connection has worked, because firmware versions of the chip differ.
+u32 wifiVariant(void);
 
 // Until the end of the block nothing yields, so the host has to wait.
 void coBlock(const bool block);

@@ -79,7 +79,6 @@ static const u8 g_cmds[F_COUNT] = {CMD_READ, CMD_FAST_READ, CMD_PAGE_WRITE, CMD_
 // The replaced instructions of each function, then a jump behind them, then a literal for a moved "ldr rX, [pc, #n]".
 static u32 g_trampoline[F_COUNT][6];
 static u32 *g_entry[F_COUNT];
-static GameNvramStats g_stats;
 
 // The virtual view. Static, not on the stack, which is small (see game_nvram_stack.s).
 static struct
@@ -286,7 +285,6 @@ void gameNvramLoad(const GameNvramRead read)
 	memset(g_buf, 0, sizeof(g_buf)); // Holds a key.
 	if(num == 0) return;
 	g_view.virtualize = true;
-	g_stats.networks = num;
 }
 
 void gameNvramPatchRead(const u32 addr, u8 *const buf, const u32 size)
@@ -298,7 +296,6 @@ void gameNvramPatchRead(const u32 addr, u8 *const buf, const u32 size)
 	const u32 from = addr > start ? addr : start;
 	const u32 to = addr + size < end ? addr + size : end;
 	memcpy(buf + (from - addr), &g_view.page[0][0] + (from - start), to - from);
-	g_stats.reads++;
 }
 
 u32 gameNvramFilterWrite(const GameNvramRead read, const u32 addr, const u8 *const data, u32 size, u8 *const merged,
@@ -315,7 +312,6 @@ u32 gameNvramFilterWrite(const GameNvramRead read, const u32 addr, const u8 *con
 
 	// The game checks what it wrote, so the view must show it.
 	memcpy(g_view.page[page] + offset, data, size);
-	g_stats.writes++;
 
 	// What is kept in the real slot: the IP settings and the WFC user ID. Not for an empty connection.
 	static const u8 kept[][2] = {{AP_IP, AP_IP_END}, {AP_UID_START, AP_UID_END}};
@@ -335,7 +331,6 @@ u32 gameNvramFilterWrite(const GameNvramRead read, const u32 addr, const u8 *con
 	}
 	if(!changed) return GAME_NVRAM_DROP;
 	setCrc(merged);
-	g_stats.userIdWrites++;
 	return GAME_NVRAM_MERGED;
 }
 
@@ -480,7 +475,6 @@ static void scan(void)
 					if(found[i] == NULL || !gameNvramMakeTrampoline(g_trampoline[i], found[i])) continue;
 					patch(i, found[i], hookFor(i));
 				}
-				g_stats.flags |= GAME_NVRAM_FOUND;
 				g_done = true;
 				return;
 			}
@@ -492,7 +486,6 @@ static void scan(void)
 	if(++g_range >= 2)
 	{
 		g_done = true;
-		g_stats.flags |= GAME_NVRAM_GAVE_UP;
 	}
 }
 
@@ -549,11 +542,3 @@ void gameNvramCheck(const bool haveNetworks)
 	}
 }
 #endif
-
-const GameNvramStats* gameNvramGetStats(void)
-{
-	g_stats.entries = 0;
-	for(u32 i = 0; i < F_COUNT; i++) if(g_entry[i] != NULL) g_stats.entries |= BIT(i);
-	if(g_view.virtualize) g_stats.flags |= GAME_NVRAM_VIRTUAL;
-	return &g_stats;
-}

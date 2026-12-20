@@ -53,12 +53,6 @@ typedef enum
 typedef struct
 {
 	WifiStep step;
-	u16 channel;
-	u8 snr;
-	bool sentRsnFound;       // Debugging. We know what the chip told the AP.
-	u32 disconnectReason;    // See AR6K_PACKET_DISCONNECTED.
-	u32 rejectedCmd;         // 0 if none.
-	u32 bootStep;            // See Ar6kBootInfo. Only set if WIFI_STEP_FIRMWARE failed.
 } WifiStatus;
 
 

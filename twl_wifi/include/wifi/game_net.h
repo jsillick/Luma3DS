@@ -26,14 +26,6 @@ typedef struct
 	u8 data[GAME_NET_MAX_DATA];
 } GameFrame;
 
-typedef struct
-{
-	u32 received;   // Given to the game.
-	u32 sent;       // From the game.
-	u32 rxDropped;  // The game didn't take them fast enough.
-	u32 txDropped;
-} GameNetStats;
-
 // Turns the queues on or off. Off empties them. Called by game_wm.c when the game connects or disconnects.
 void gameNetEnable(const bool on);
 bool gameNetEnabled(void);
@@ -51,24 +43,8 @@ bool gameNetQueue(const u8 dst[6], const u16 type, const void *const data, const
 const GameFrame* gameNetPeek(void);
 void gameNetPop(void);
 
-const GameNetStats* gameNetGetStats(void);
-
 // ARM7 only, see game_wm.c. Called by the host once per frame and after each run(), see DswShared.netCheck.
 void gameNetCheck(void);
-
-// Debugging: Off by default because sending is slow (lag in games). If on, once a second the core broadcasts what fill() puts into 128 words, to UDP port GAME_NET_DEBUG_PORT.
-#ifndef GAME_NET_DEBUG_REPORTS
-#define GAME_NET_DEBUG_REPORTS (0)  // make GAME_NET_DEBUG_REPORTS=1
-#endif
-#define GAME_NET_DEBUG_PORT  (4951u)
-#define GAME_NET_DEBUG_WORDS (256u)
-typedef void (*GameNetDebugFunc)(u32 *const out);
-void gameNetSetDebug(const GameNetDebugFunc fill);        // By our host (host.c).
-void gameNetSetDebugDefault(const GameNetDebugFunc fill); // Without it, for example with nds-bootstrap's host.
-void gameNetDebugTick(const u32 ms); // Core side, after netTick().
-
-// ARM7 only, see game_wm.c. Fills 4 words.
-void gameWmDebug(u32 *const out);
 
 #ifdef __cplusplus
 } // extern "C"

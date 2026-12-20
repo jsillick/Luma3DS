@@ -153,23 +153,6 @@ u32 TMIO_sendCommand(TmioPort *const port, const u16 cmd, const u32 arg)
 		if(err == 0) err = waitStatus(regs, STATUS_DATA_END);
 	}
 
-	if(g_shared.failures == 0)
-	{
-		// Single bytes are part of the argument and response. Hide the ones of the mailbox because of the network name and keys.
-		const bool hide = (cmd & 63u) == 52 && (arg>>28 & 7u) == 1 && (arg>>9 & 0x1FFFFu) < 0x400;
-		const u32 mask  = (hide ? ~0xFFu : ~0u);
-		const u32 pos = g_shared.traceCount++ % DSW_TRACE_SIZE;
-		g_shared.trace[pos].cmd    = cmd;
-		g_shared.trace[pos].arg    = arg & mask;
-		g_shared.trace[pos].resp   = port->resp[0] & mask;
-		g_shared.trace[pos].status = getStatus(regs);
-	}
-	if(err != 0)
-	{
-		g_shared.badCmd    = cmd & 63u;
-		g_shared.badStatus = getStatus(regs);
-	}
-
 	return err;
 }
 
@@ -208,12 +191,5 @@ u32 TMIO_sendCommandTwice(TmioPort *const port, const u16 cmd, const u32 arg1, c
 	const u32 err2 = waitResponse(regs);
 	port->resp[0] = regs->sd_resp[0];
 
-	const u32 err = (err1 != 0 ? err1 : err2);
-	if(err != 0)
-	{
-		g_shared.badCmd    = cmd & 63u;
-		g_shared.badStatus = getStatus(regs);
-	}
-
-	return err;
+	return (err1 != 0 ? err1 : err2);
 }

@@ -16,20 +16,6 @@ extern "C"
 
 typedef void (*GameNvramRead)(u32 addr, u32 size, u8 *buf);
 
-#define GAME_NVRAM_FOUND    BIT(0) // The functions for the flash were found and changed.
-#define GAME_NVRAM_GAVE_UP  BIT(1) // Not found.
-#define GAME_NVRAM_VIRTUAL  BIT(2) // The game sees the virtual slots.
-
-typedef struct
-{
-	u32 flags;        // See GAME_NVRAM_*.
-	u32 entries;      // Bit per changed function: read, fast read, page write, page program.
-	u32 networks;     // Networks of System Settings shown to the game.
-	u32 reads;        // Reads that got virtual slots.
-	u32 writes;       // Writes to the slots.
-	u32 userIdWrites; // Of them, the ones that changed the WFC user ID in the real flash.
-} GameNvramStats;
-
 enum
 {
 	GAME_NVRAM_PASS   = 0, // Not the DS slots: Write as it is.
@@ -41,9 +27,7 @@ enum
 // functions a part at a time, and again after a soft reset.
 void gameNvramCheck(const bool haveNetworks);
 
-const GameNvramStats* gameNvramGetStats(void);
-
-// For the tests.
+// Parts of gameNvramCheck() and of the hooks it installs.
 s32 gameNvramFind(const u32 *const code, const u32 words, const u32 cmd);
 bool gameNvramMakeTrampoline(u32 *const t, const u32 *const code);
 void gameNvramLoad(const GameNvramRead read);

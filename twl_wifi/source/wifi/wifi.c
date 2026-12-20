@@ -146,7 +146,6 @@ static u32 handleEapol(const Ar6kEthPacket *const packet)
 	if(g_status.step < WIFI_STEP_CONNECTED && wpaReady(&g_wpa))
 	{
 		g_status.step = WIFI_STEP_CONNECTED;
-		curTry()->keyFrames += g_shared.frames;
 	}
 
 	return 0;
@@ -160,24 +159,14 @@ u32 wifiReceive(Ar6kEthPacket *const packet, const u32 timeoutMs)
 	{
 		case AR6K_PACKET_CONNECTED:
 			// Otherwise we keep the default one made in wifiConnect().
-			g_status.sentRsnFound = packet->data != NULL;
 			if(packet->data != NULL) memcpy(g_wpa.ownIe, packet->data, packet->data[1] + 2u);
-			if(g_status.step == WIFI_STEP_CONNECT)
-			{
-				g_status.step = WIFI_STEP_MSG1;
-				curTry()->keyFrames = 0u - g_shared.frames;
-			}
+			if(g_status.step == WIFI_STEP_CONNECT) g_status.step = WIFI_STEP_MSG1;
 			break;
 		case AR6K_PACKET_DISCONNECTED:
-			g_status.disconnectReason = packet->type;
 			return WIFI_ERR_DISCONNECTED;
-		case AR6K_PACKET_ERROR:
-			g_status.rejectedCmd = packet->type;
-			break;
 		case AR6K_PACKET_DATA:
 			if(packet->type == ETH_TYPE_EAPOL)
 			{
-				curTry()->keyMessages++;
 				const u32 res = handleEapol(packet);
 				packet->kind = AR6K_PACKET_OTHER;
 				return res;
@@ -201,10 +190,8 @@ static u32 connectFrom(const u16 channel)
 	if(channel != 0) found = findAp(channel, &ap, &network);
 	if(found == WIFI_ERR_NOT_FOUND || found == WIFI_ERR_SECURITY) found = findAp(0, &ap, &network);
 	TRY(found);
-	g_lastChannel    = ap.channel;
-	g_status.channel = ap.channel;
+	g_lastChannel = ap.channel;
 	g_ap = ap;
-	g_status.snr     = ap.snr;
 
 	aesPrepare();
 	u8 nonce[32], ownIe[WPA_OWN_IE_SIZE];
@@ -290,7 +277,6 @@ u32 wifiStartNetwork(void)
 		coYield();
 		const u32 now = getMs();
 		TRY(wifiUpdate(now - last));
-		curTry()->dhcpState = netGetState();
 		last = now;
 		if(netGetIp() != NULL) return 0;
 	}
@@ -309,11 +295,7 @@ static u32 startAll(void)
 	TRY(AR6K_sdioEnableFunc1());
 
 	g_status.step = WIFI_STEP_FIRMWARE;
-	Ar6kBootInfo info;
-	const u32 res = AR6K_restartFirmware(&info);
-	g_status.bootStep = info.step;
-	g_shared.chipId = info.chipId;
-	TRY(res);
+	TRY(AR6K_restartFirmware());
 
 	g_status.step = WIFI_STEP_SERVICES;
 	TRY(AR6K_htcStart());
@@ -353,26 +335,23 @@ u32 wifiUpdate(const u32 ms)
 {
 	if(!g_running) return 0;
 
-	u32 res = 0, i;
-	for(i = 0; i < MAX_PACKETS; i++)
+	u32 res = 0;
+	for(u32 i = 0; i < MAX_PACKETS; i++)
 	{
 		Ar6kEthPacket packet;
 		res = wifiReceive(&packet, 0);
 		if(res != 0) break;
 
-		if(packet.kind == AR6K_PACKET_DATA) curTry()->dataPackets++;
 		if(packet.kind == AR6K_PACKET_DATA) netHandle(packet.src, packet.type, packet.data, packet.size);
 		gameNetHandle(&packet);
 	}
 	if(res == AR6K_ERR_TIMEOUT) res = 0; // No more packets.
-	g_shared.burst[i < 7 ? i : 7]++;
 
 	if(res == 0)
 	{
 		netTick(ms);
 		res = g_sendError;
 		if(res == 0 && netGetIp() != NULL) res = gameNetSend();
-		if(res == 0) gameNetDebugTick(ms);
 		if(res == 0 && netIsLost()) res = WIFI_ERR_LOST;
 	}
 	if(res == WIFI_ERR_DISCONNECTED || res == WIFI_ERR_LOST)
