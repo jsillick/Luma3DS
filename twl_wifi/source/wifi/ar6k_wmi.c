@@ -143,7 +143,7 @@ typedef struct
 {
 	u8 networkType;      // 1 = infrastructure.
 	u8 dot11AuthMode;    // 1 = open.
-	u8 authMode;         // 5 = WPA2-PSK.
+	u8 authMode;         // 3 = WPA-PSK, 5 = WPA2-PSK.
 	u8 pairwiseCipher;
 	u8 pairwiseKeySize;  // 0 = default.
 	u8 groupCipher;
@@ -230,6 +230,7 @@ static u8 g_mac[6] = {0};
 static u16 g_lastEvent = 0;
 
 static const u8 g_snapHeader[6] = {0xAA, 0xAA, 0x03, 0x00, 0x00, 0x00};
+static const u8 g_wpaId[4] = {0x00, 0x50, 0xF2, 0x01}; // Vendor specific element of WPA1.
 
 
 
@@ -325,7 +326,6 @@ static void parseBssInfo(const u8 *const data, const u32 size, Ar6kAp *const ap)
 		const u8 *const ieData = ie + 2;
 		if(ieSize > left - 2) break;
 
-		static const u8 wpaId[4] = {0x00, 0x50, 0xF2, 0x01};
 		if(ie[0] == IE_SSID && ieSize < sizeof(ap->ssid))
 		{
 			memcpy(ap->ssid, ieData, ieSize);
@@ -333,12 +333,15 @@ static void parseBssInfo(const u8 *const data, const u32 size, Ar6kAp *const ap)
 		}
 		else if(ie[0] == IE_RSN)
 		{
+			// Preferred over WPA1 if the AP has both.
 			ap->security = AR6K_SEC_WPA2;
+			ap->rsnIe[0] = 0;
 			if(ieSize + 2 <= sizeof(ap->rsnIe)) memcpy(ap->rsnIe, ie, ieSize + 2);
 		}
-		else if(ie[0] == IE_VENDOR && ieSize >= 4 && memcmp(ieData, wpaId, 4) == 0 && ap->security != AR6K_SEC_WPA2)
+		else if(ie[0] == IE_VENDOR && ieSize >= 4 && memcmp(ieData, g_wpaId, 4) == 0 && ap->security != AR6K_SEC_WPA2)
 		{
 			ap->security = AR6K_SEC_WPA;
+			if(ieSize + 2 <= sizeof(ap->rsnIe)) memcpy(ap->rsnIe, ie, ieSize + 2);
 		}
 
 		ie   += 2 + ieSize;
@@ -466,7 +469,9 @@ u32 AR6K_wmiConnect(const Ar6kAp *const ap)
 	TRY(sendCmd8(CMD_SET_DISC_TIMEOUT, 5));
 	TRY(sendCmd8(CMD_SET_KEEPALIVE, 0));
 
-	Connect params = {1, 1, 5, WPA_CIPHER_AES, 0, rsn.groupCipher, 0, strlen(ap->ssid), {0}, ap->channel, {0}, 0};
+	// The chip makes the RSN or WPA1 element for the association request from this.
+	Connect params = {1, 1, (rsn.wpa1 ? 3 : 5), rsn.pairwiseCipher, 0, rsn.groupCipher, 0, strlen(ap->ssid), {0},
+	                  ap->channel, {0}, 0};
 	memcpy(params.ssid, ap->ssid, params.ssidSize);
 	memcpy(params.bssid, ap->bssid, 6);
 	return sendCmd(CMD_CONNECT, &params, sizeof(params));
@@ -477,7 +482,7 @@ u32 AR6K_wmiDisconnect(void)
 	return sendCmd(CMD_DISCONNECT, NULL, 0);
 }
 
-// Returns the RSN element from the association request. The AP compares it with the one in the key exchange.
+// Returns the RSN or WPA1 element from the association request. The AP compares it with the one in the key exchange.
 static const u8* findSentRsn(const ConnectEvent *const event, const u32 size)
 {
 	const u32 start = event->beaconIeSize + 4u; // Skip capabilities and listen interval.
@@ -489,7 +494,8 @@ static const u8* findSentRsn(const ConnectEvent *const event, const u32 size)
 	{
 		const u8 *const ie = &event->data[pos];
 		if(ie[1] > end - pos - 2) break;
-		if(ie[0] == IE_RSN && ie[1] + 2u <= WPA_MAX_IE_SIZE) return ie;
+		const bool wpa1 = ie[0] == IE_VENDOR && ie[1] >= 4 && memcmp(ie + 2, g_wpaId, 4) == 0;
+		if((ie[0] == IE_RSN || wpa1) && ie[1] + 2u <= WPA_MAX_IE_SIZE) return ie;
 		pos += 2u + ie[1];
 	}
 
@@ -582,10 +588,12 @@ static u32 sendKey(const AddKey *const params)
 	return sendCmd(CMD_ADD_CIPHER_KEY, params, (curTry()->variant & 1u ? offsetof(AddKey, mac) : sizeof(AddKey)));
 }
 
-u32 AR6K_wmiSetPairwiseKey(const u8 key[16])
+u32 AR6K_wmiSetPairwiseKey(const u8 *const key, const u8 keySize)
 {
-	AddKey params = {0, WPA_CIPHER_AES, KEY_USAGE_PAIRWISE, 16, {0}, {0}, 3, {0}};
-	memcpy(params.key, key, 16);
+	// TKIP has 32 bytes. Unlike the group key the signature keys are already in the order the chip wants.
+	AddKey params = {0, (keySize == 32 ? WPA_CIPHER_TKIP : WPA_CIPHER_AES), KEY_USAGE_PAIRWISE, keySize, {0}, {0}, 3, {0}};
+	if(keySize > sizeof(params.key)) return AR6K_ERR_PROTOCOL;
+	memcpy(params.key, key, keySize);
 	return sendKey(&params);
 }
 

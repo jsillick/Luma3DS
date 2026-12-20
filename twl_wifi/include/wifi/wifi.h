@@ -29,7 +29,7 @@ extern "C"
 
 // Returns the same errors as ar6k_htc.h or one of these.
 #define WIFI_ERR_NOT_FOUND     (9u)  // The network was not found.
-#define WIFI_ERR_SECURITY      (10u) // The network doesn't support WPA2-PSK with AES or requires WPA3.
+#define WIFI_ERR_SECURITY      (10u) // The network doesn't have WPA2-PSK or WPA-PSK (TKIP or AES), or requires WPA3.
 #define WIFI_ERR_DISCONNECTED  (11u)
 #define WIFI_ERR_HANDSHAKE     (12u) // The AP sent bad keys or security settings.
 #define WIFI_ERR_LOST          (15u) // The network doesn't answer anymore.
@@ -39,7 +39,7 @@ typedef enum
 	WIFI_STEP_SCAN      = 2u,
 	WIFI_STEP_CONNECT   = 3u, // Waiting for the AP to accept us.
 	WIFI_STEP_MSG1      = 4u, // Waiting for the key exchange.
-	WIFI_STEP_MSG3      = 5u, // Waiting for the AP to accept our password.
+	WIFI_STEP_MSG3      = 5u, // Waiting for the AP to accept our password. With WPA1 also for the group key.
 	WIFI_STEP_CONNECTED = 6u,
 
 	// These are only set by the higher level functions.

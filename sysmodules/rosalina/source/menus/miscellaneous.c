@@ -74,7 +74,7 @@ Menu miscellaneousMenu = {
         { "Nullify user time offset", METHOD, .method = &MiscellaneousMenu_NullifyUserTimeOffset },
         { "Dump DSP firmware", METHOD, .method = &MiscellaneousMenu_DumpDspFirm },
         { "Show temperature in Fahrenheit", METHOD, .method = &MiscellaneousMenu_ToggleTemperatureUnit },
-        { "DS games: modern Wi-Fi (WPA2) [off]", METHOD, .method = &MiscellaneousMenu_ToggleDsModernWifi },
+        { "DS games: modern Wi-Fi (WPA/WPA2) [off]", METHOD, .method = &MiscellaneousMenu_ToggleDsModernWifi },
         {},
     }
 };
@@ -99,9 +99,9 @@ void MiscellaneousMenu_ToggleTemperatureUnit(void)
 void MiscellaneousMenu_UpdateDsModernWifiEntry(void)
 {
     if (lumaMcuConfig.flags & MCUCFG_FLAG_DS_MODERN_WIFI)
-        miscellaneousMenu.items[7].title = "DS games: modern Wi-Fi (WPA2) [on] ";
+        miscellaneousMenu.items[7].title = "DS games: modern Wi-Fi (WPA/WPA2) [on] ";
     else
-        miscellaneousMenu.items[7].title = "DS games: modern Wi-Fi (WPA2) [off]";
+        miscellaneousMenu.items[7].title = "DS games: modern Wi-Fi (WPA/WPA2) [off]";
 }
 
 // Stored in the MCU like the temperature unit, so nothing is written to the SD card. Read by arm9 when a DS game starts.
@@ -126,8 +126,8 @@ void MiscellaneousMenu_ToggleDsModernWifi(void)
             "Nintendo WFC in Pokemon Diamond, Pearl, Platinum,\n"
             "HeartGold and SoulSilver uses the Wi-Fi chip of\n"
             "the 3DS and the networks of System Settings, so\n"
-            "WPA2 works. It connects only while the game is\n"
-            "online. Tested with WPA2 only, WPA is untested.\n"
+            "WPA2 works and WPA should too. It connects only\n"
+            "while the game is online. WPA is untested.\n"
             "Black, White, Black 2 and White 2 have WPA2\n"
             "themselves in DSi mode and don't need this.\n"
             "After the game has used Nintendo WFC, its local\n"

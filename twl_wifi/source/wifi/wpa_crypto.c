@@ -22,12 +22,14 @@
 #include "platform.h"
 
 
+// SHA-1 and MD5 share everything except the block function and the byte order. MD5 is only for WPA1 with TKIP.
 typedef struct
 {
 	u32 state[5];
 	u32 size; // Total bytes hashed.
+	bool md5;
 	u8 block[64];
-} Sha1;
+} Hash;
 
 
 
@@ -69,12 +71,52 @@ static void sha1Block(u32 state[5], const u8 block[64])
 	state[4] += e;
 }
 
-static void sha1Init(Sha1 *const ctx)
+static void md5Block(u32 state[4], const u8 block[64])
 {
-	*ctx = (Sha1){{0x67452301u, 0xEFCDAB89u, 0x98BADCFEu, 0x10325476u, 0xC3D2E1F0u}, 0, {0}};
+	static const u32 k[64] =
+	{
+		0xD76AA478u, 0xE8C7B756u, 0x242070DBu, 0xC1BDCEEEu, 0xF57C0FAFu, 0x4787C62Au, 0xA8304613u, 0xFD469501u,
+		0x698098D8u, 0x8B44F7AFu, 0xFFFF5BB1u, 0x895CD7BEu, 0x6B901122u, 0xFD987193u, 0xA679438Eu, 0x49B40821u,
+		0xF61E2562u, 0xC040B340u, 0x265E5A51u, 0xE9B6C7AAu, 0xD62F105Du, 0x02441453u, 0xD8A1E681u, 0xE7D3FBC8u,
+		0x21E1CDE6u, 0xC33707D6u, 0xF4D50D87u, 0x455A14EDu, 0xA9E3E905u, 0xFCEFA3F8u, 0x676F02D9u, 0x8D2A4C8Au,
+		0xFFFA3942u, 0x8771F681u, 0x6D9D6122u, 0xFDE5380Cu, 0xA4BEEA44u, 0x4BDECFA9u, 0xF6BB4B60u, 0xBEBFBC70u,
+		0x289B7EC6u, 0xEAA127FAu, 0xD4EF3085u, 0x04881D05u, 0xD9D4D039u, 0xE6DB99E5u, 0x1FA27CF8u, 0xC4AC5665u,
+		0xF4292244u, 0x432AFF97u, 0xAB9423A7u, 0xFC93A039u, 0x655B59C3u, 0x8F0CCC92u, 0xFFEFF47Du, 0x85845DD1u,
+		0x6FA87E4Fu, 0xFE2CE6E0u, 0xA3014314u, 0x4E0811A1u, 0xF7537E82u, 0xBD3AF235u, 0x2AD7D2BBu, 0xEB86D391u
+	};
+	static const u8 shifts[16] = {7, 12, 17, 22, 5, 9, 14, 20, 4, 11, 16, 23, 6, 10, 15, 21};
+
+	u32 a = state[0], b = state[1], c = state[2], d = state[3];
+	for(u32 i = 0; i < 64; i++)
+	{
+		if(i % 16 == 0) coPoll();
+
+		u32 f, g;
+		if(i < 16)      { f = (b & c) | (~b & d); g = i; }
+		else if(i < 32) { f = (d & b) | (~d & c); g = 5 * i + 1; }
+		else if(i < 48) { f = b ^ c ^ d;          g = 3 * i + 5; }
+		else            { f = c ^ (b | ~d);       g = 7 * i; }
+
+		const u8 *const w = &block[(g % 16) * 4];
+		f += a + k[i] + (w[0] | (u32)w[1]<<8 | (u32)w[2]<<16 | (u32)w[3]<<24);
+		a = d;
+		d = c;
+		c = b;
+		b += rol(f, shifts[i / 16 * 4 + i % 4]);
+	}
+
+	state[0] += a;
+	state[1] += b;
+	state[2] += c;
+	state[3] += d;
 }
 
-static void sha1Update(Sha1 *const ctx, const void *const data, u32 size)
+static void hashInit(Hash *const ctx, const bool md5)
+{
+	*ctx = (Hash){{0x67452301u, 0xEFCDAB89u, 0x98BADCFEu, 0x10325476u, 0xC3D2E1F0u}, 0, md5, {0}};
+}
+
+static void hashUpdate(Hash *const ctx, const void *const data, u32 size)
 {
 	const u8 *data8 = (const u8*)data;
 	while(size > 0)
@@ -86,75 +128,95 @@ static void sha1Update(Sha1 *const ctx, const void *const data, u32 size)
 		data8 += copy;
 		size -= copy;
 
-		if(ctx->size % 64 == 0) sha1Block(ctx->state, ctx->block);
+		if(ctx->size % 64 == 0) (ctx->md5 ? md5Block : sha1Block)(ctx->state, ctx->block);
 	}
 }
 
-static void sha1Final(Sha1 *const ctx, u8 out[SHA1_SIZE])
+// Returns the size of the hash.
+static u32 hashFinal(Hash *const ctx, u8 out[SHA1_SIZE])
 {
 	// The size is limited to 512 MiB. More than enough for us.
 	const u32 bits = ctx->size * 8;
 	const u8 end = 0x80;
 	const u8 zero = 0;
-	sha1Update(ctx, &end, 1);
-	while(ctx->size % 64 != 56) sha1Update(ctx, &zero, 1);
+	hashUpdate(ctx, &end, 1);
+	while(ctx->size % 64 != 56) hashUpdate(ctx, &zero, 1);
 
-	const u8 sizeBe[8] = {0, 0, 0, 0, bits>>24, bits>>16, bits>>8, bits};
-	sha1Update(ctx, sizeBe, 8);
+	// Little endian for MD5, big endian for SHA-1.
+	const u32 swap = (ctx->md5 ? 0 : 3);
+	u8 sizeBytes[8] = {0};
+	for(u32 i = 0; i < 4; i++) sizeBytes[ctx->md5 ? i : 7 - i] = bits>>(i * 8);
+	hashUpdate(ctx, sizeBytes, 8);
 
-	for(u32 i = 0; i < SHA1_SIZE; i++) out[i] = ctx->state[i / 4]>>(24 - i % 4 * 8);
+	const u32 outSize = (ctx->md5 ? MD5_SIZE : SHA1_SIZE);
+	for(u32 i = 0; i < outSize; i++) out[i] = ctx->state[i / 4]>>((i % 4 ^ swap) * 8);
+
+	return outSize;
 }
 
 // The contexts are reusable to avoid hashing the key every time.
-static void hmacInit(Sha1 *const inner, Sha1 *const outer, const void *const key, const u32 keySize)
+static void hmacInit(Hash *const inner, Hash *const outer, const void *const key, const u32 keySize, const bool md5)
 {
 	u8 pad[64] = {0};
 	if(keySize > sizeof(pad))
 	{
-		sha1Init(inner);
-		sha1Update(inner, key, keySize);
-		sha1Final(inner, pad);
+		hashInit(inner, md5);
+		hashUpdate(inner, key, keySize);
+		hashFinal(inner, pad);
 	}
 	else memcpy(pad, key, keySize);
 
 	for(u32 i = 0; i < sizeof(pad); i++) pad[i] ^= 0x36;
-	sha1Init(inner);
-	sha1Update(inner, pad, sizeof(pad));
+	hashInit(inner, md5);
+	hashUpdate(inner, pad, sizeof(pad));
 
 	for(u32 i = 0; i < sizeof(pad); i++) pad[i] ^= 0x36 ^ 0x5C;
-	sha1Init(outer);
-	sha1Update(outer, pad, sizeof(pad));
+	hashInit(outer, md5);
+	hashUpdate(outer, pad, sizeof(pad));
 }
 
-static void hmacFinal(Sha1 *const inner, const Sha1 *const outerInit, u8 out[SHA1_SIZE])
+static void hmacFinal(Hash *const inner, const Hash *const outerInit, u8 out[SHA1_SIZE])
 {
-	Sha1 outer = *outerInit;
-	sha1Final(inner, out);
-	sha1Update(&outer, out, SHA1_SIZE);
-	sha1Final(&outer, out);
+	Hash outer = *outerInit;
+	const u32 size = hashFinal(inner, out);
+	hashUpdate(&outer, out, size);
+	hashFinal(&outer, out);
+}
+
+static void hmac(const bool md5, const void *const key, const u32 keySize, const void *const data, const u32 size,
+                 u8 out[SHA1_SIZE])
+{
+	Hash inner, outer;
+	hmacInit(&inner, &outer, key, keySize, md5);
+	hashUpdate(&inner, data, size);
+	hmacFinal(&inner, &outer, out);
 }
 
 void hmacSha1(const void *const key, const u32 keySize, const void *const data, const u32 size, u8 out[SHA1_SIZE])
 {
-	Sha1 inner, outer;
-	hmacInit(&inner, &outer, key, keySize);
-	sha1Update(&inner, data, size);
-	hmacFinal(&inner, &outer, out);
+	hmac(false, key, keySize, data, size, out);
+}
+
+void hmacMd5(const void *const key, const u32 keySize, const void *const data, const u32 size, u8 out[MD5_SIZE])
+{
+	u8 tmp[SHA1_SIZE];
+	hmac(true, key, keySize, data, size, tmp);
+	memcpy(out, tmp, MD5_SIZE);
 }
 
 void wpaPrf(const void *const key, const u32 keySize, const char *const label,
             const void *const data, const u32 size, u8 *out, u32 outSize)
 {
-	Sha1 innerInit, outer;
-	hmacInit(&innerInit, &outer, key, keySize);
-	sha1Update(&innerInit, label, strlen(label) + 1); // Including the termination.
-	sha1Update(&innerInit, data, size);
+	Hash innerInit, outer;
+	hmacInit(&innerInit, &outer, key, keySize, false);
+	hashUpdate(&innerInit, label, strlen(label) + 1); // Including the termination.
+	hashUpdate(&innerInit, data, size);
 
 	for(u8 i = 0; outSize > 0; i++)
 	{
 		u8 hash[SHA1_SIZE];
-		Sha1 inner = innerInit;
-		sha1Update(&inner, &i, 1);
+		Hash inner = innerInit;
+		hashUpdate(&inner, &i, 1);
 		hmacFinal(&inner, &outer, hash);
 
 		const u32 copy = (outSize > SHA1_SIZE ? SHA1_SIZE : outSize);
@@ -162,6 +224,34 @@ void wpaPrf(const void *const key, const u32 keySize, const char *const label,
 		out += copy;
 		outSize -= copy;
 	}
+}
+
+void rc4Skip(const u8 *const key, const u32 keySize, const u32 skip, u8 *const data, const u32 size)
+{
+	u8 s[256];
+	for(u32 i = 0; i < 256; i++) s[i] = i;
+
+	u8 j = 0;
+	for(u32 i = 0; i < 256; i++)
+	{
+		j += s[i] + key[i % keySize];
+		const u8 tmp = s[i];
+		s[i] = s[j];
+		s[j] = tmp;
+	}
+
+	u8 i = 0;
+	j = 0;
+	for(u32 n = 0; n < skip + size; n++)
+	{
+		i++;
+		j += s[i];
+		const u8 tmp = s[i];
+		s[i] = s[j];
+		s[j] = tmp;
+		if(n >= skip) data[n - skip] ^= s[(u8)(s[i] + s[j])];
+	}
+	memset(s, 0, sizeof(s));
 }
 
 static u8 gfMul(u8 a, u8 b)
