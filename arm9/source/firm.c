@@ -538,8 +538,7 @@ static void mergeSection0(FirmwareType firmType, u32 firmVersion, bool loadFromS
         if (isStockTwlBg)
         {
             patchTwlBg(copyRes.codeDstAddr, copyRes.codeSize);
-            if (configData.mcuConfigFlags & MCUCFG_FLAG_DS_MODERN_WIFI)
-                addTwlWifi(copyRes.codeDstAddr, copyRes.codeSize);
+            addTwlWifi(copyRes.codeDstAddr, copyRes.codeSize);
         }
 
         dst += copyRes.cxiSize;

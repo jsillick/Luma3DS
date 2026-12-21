@@ -96,7 +96,7 @@ This software is licensed under the terms of the GPLv3. You can find a copy of t
 
 Files in the GDB stub are instead triple-licensed as MIT or "GPLv2 or any later version", in which case it's specified in the file header. PM, SM, PXI reimplementations are also licensed under MIT.
 
-The Wi-Fi core for DS games (`twl_wifi/`) is GPLv3 too. Some of its files are based on code under the MIT License or the Apache License 2.0; each of them says so in its header (SPDX), and the license texts are in `twl_wifi/LICENSES/`.
+Modern Wi-Fi for DS games comes from [twl_wifi](https://github.com/jsillick/twl_wifi), a separate binary. Luma3DS adds it to DS games when `sd:/_nds/twl_wifi/3ds.bin` is on the SD card. The headers in `arm9/source/twl_wifi/` are copies from that repository.
 
 ## Credits
 
@@ -109,9 +109,6 @@ Luma3DS would not be what it is without the contributions and constructive feedb
 * **[@jasondellaluce](https://github.com/jasondellaluce)** for LayeredFS
 * **[@LiquidFenrir](https://github.com/LiquidFenrir)** for the memory viewer inside Rosalina's "Process List"
 * **ChaN** for [FatFs](http://elm-chan.org/fsw/ff/00index_e.html)
-* **Max Thomas** for DSiWifi, the base of the Atheros Wi-Fi driver in `twl_wifi/`
-* **[@adlerjohn](https://github.com/adlerjohn)** for [gen4-wpa](https://github.com/adlerjohn/gen4-wpa), the base of the Nintendo WFC hooks for DS games
-* **[@profi200](https://github.com/profi200)** for the TMIO driver of libn3ds
 * Everyone who has contributed to the Luma3DS repository
 * Everyone who has assisted with troubleshooting end-users
 * Everyone who has provided constructive feedback to Luma3DS

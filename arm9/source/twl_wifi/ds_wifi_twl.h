@@ -3,7 +3,7 @@
     How Luma starts the Wi-Fi core for DS games that are started by the 3DS itself, for example cartridges.
 
     TwlBg contains Nintendo's DS program that loads a game, turns off everything DS games don't have and then jumps to the
-    game on both processors. arm9/source/twl_wifi.c has to
+    game on both processors. arm9/source/twl_wifi.c of Luma3DS reads 3ds.bin and has to
     - put DslFile and our program ("the file") into this program so that its first byte gets loaded to DSL_FILE_ADDR,
     - set the sizes and the sum in DslInfo of our program, see ds_wifi.h,
     - replace its first ARM7 instruction (DSL_ARM7_START) by a jump to boot,
