@@ -96,7 +96,7 @@ This software is licensed under the terms of the GPLv3. You can find a copy of t
 
 Files in the GDB stub are instead triple-licensed as MIT or "GPLv2 or any later version", in which case it's specified in the file header. PM, SM, PXI reimplementations are also licensed under MIT.
 
-Modern Wi-Fi for DS games comes from [gen4-modern-wifi](https://github.com/jsillick/gen4-modern-wifi), a separate binary. Luma3DS adds it to DS games when `sd:/_nds/twl_wifi/3ds.bin` is on the SD card. The headers in `arm9/source/twl_wifi/` are copies from that repository.
+Modern Wi-Fi for DS games comes from [gen4-modern-wifi](https://github.com/jsillick/gen4-modern-wifi), a separate binary. Luma3DS adds it to DS games when `sd:/_nds/gen4-modern-wifi-3ds.bin` is on the SD card. The headers in `arm9/source/twl_wifi/` are copies from that repository.
 
 ## Credits
 
