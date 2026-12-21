@@ -66,6 +66,8 @@
 
 #define BOARD_VERSION         (0x10u) // Offset in the board data.
 
+#define CHIP_ID_AR6002        (0x02000001u)
+
 
 
 #define TRY(expr)  do {const u32 tryRes = (expr); if(tryRes != 0) return tryRes;} while(0)
@@ -180,8 +182,18 @@ static u32 bmiSetRegBits(const u32 addr, const u32 bits)
 
 // Same steps as calico (devkitPro) and DSiWifi (Max Thomas).
 // Restarts what is in the RAM of the chip.
+static u32 g_hostInterest = 0x520000u;
+
+u32 AR6K_hostInterest(void)
+{
+	return g_hostInterest;
+}
+
 static u32 restart(void)
 {
+	u32 chipId;
+	TRY(AR6K_diagRead32(SOC_CHIP_ID, &chipId));
+	g_hostInterest = (chipId == CHIP_ID_AR6002 ? 0x500400u : 0x520000u);
 
 	// Back to the boot ROM. The RAM keeps its contents.
 	TRY(AR6K_diagWrite32(SOC_RESET_CONTROL, RESET_COLD));
@@ -218,6 +230,8 @@ static u32 restart(void)
 		TIMER_sleepMs(1);
 	}
 
+	// The board data of the AR6002 has another format.
+	if(chipId == CHIP_ID_AR6002) return 0;
 	u32 boardData, boardVersion;
 	TRY(AR6K_diagRead32(AR6K_HOST_INTEREST + HI_BOARD_DATA, &boardData));
 	TRY(AR6K_diagRead32(boardData + BOARD_VERSION, &boardVersion));
@@ -226,7 +240,7 @@ static u32 restart(void)
 
 u32 AR6K_restartFirmware(void)
 {
-	// Only restarts the firmware that the 3DS side has left in the chip's RAM. AR6K_powerOn() and AR6K_sdioInit() don't
+	// Only restarts the firmware that the 3DS side (or on a DSi its launcher or Unlaunch) has left in the chip's RAM. AR6K_powerOn() and AR6K_sdioInit() don't
 	// damage it, and in DS mode AR6K_powerOn() first takes the chip back from the radio of the DS, which doesn't touch the
 	// RAM either. There is no copy of the firmware in our memory to upload instead: It would cost up to 64 KB of RAM.
 	return restart();

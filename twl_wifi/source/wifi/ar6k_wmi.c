@@ -77,8 +77,6 @@
 #define MAX_CHANNELS            (32u)
 #define LISTEN_TIME_MS          (120u) // Most APs send a beacon every ~102 ms.
 
-#define CHIP_RAM_START          (0x520000u)
-#define CHIP_RAM_END            (0x540000u)
 
 // Beacon contents.
 #define CAP_PRIVACY             (1u<<4)
@@ -280,7 +278,9 @@ u32 AR6K_wmiStart(void)
 	// Tell the firmware our protocol version. Without this it doesn't accept all commands.
 	u32 appArea;
 	TRY(AR6K_diagRead32(AR6K_HOST_INTEREST, &appArea));
-	if(appArea < CHIP_RAM_START || appArea >= CHIP_RAM_END) return AR6K_ERR_PROTOCOL;
+	// In the chip's RAM: 0x500000-0x520000 on the AR6002, 0x520000-0x540000 on the newer ones.
+	const u32 ramStart = AR6K_HOST_INTEREST & ~0xFFFFu;
+	if(appArea < ramStart || appArea >= ramStart + 0x20000u) return AR6K_ERR_PROTOCOL;
 	TRY(AR6K_diagWrite32(appArea, (wifiVariant() & 2u ? 2 : 3)));
 
 	const u32 dbgLogOff[3] = {EXT_DBGLOG_CONFIG, 0xFFFFFFFFu, 0};

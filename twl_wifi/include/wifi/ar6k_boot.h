@@ -33,8 +33,10 @@ extern "C"
 #define AR6K_ERR_BOARD     (6u) // The board data is invalid.
 #define AR6K_ERR_NO_FW     (16u) // The firmware in the chip's RAM didn't start. Only restarting DS mode helps.
 
-// Chip RAM with parameters shared between the firmware and us.
-#define AR6K_HOST_INTEREST  (0x520000u)
+// Chip RAM with parameters shared between the firmware and us. 0x500400 on the AR6002 of older DSi, 0x520000 on the
+// AR6013/AR6014 of newer DSi and the 3DS. Valid after AR6K_restartFirmware() has read the chip ID.
+#define AR6K_HOST_INTEREST  (AR6K_hostInterest())
+u32 AR6K_hostInterest(void);
 
 
 
