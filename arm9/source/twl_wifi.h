@@ -28,7 +28,7 @@
 
 #include "types.h"
 
-// Adds the Wi-Fi core for DS games (sd:/_nds/twl_wifi/3ds.bin from https://github.com/jsillick/twl_wifi) to the DS
+// Adds the Wi-Fi core for DS games (sd:/_nds/twl_wifi/3ds.bin from https://github.com/jsillick/gen4-modern-wifi) to the DS
 // launcher inside of the decompressed TwlBg, for Nintendo WFC over WPA or WPA2. Nothing happens without the file. The game
 // starts normally if the launcher is another version.
 void addTwlWifi(u8 *code, u32 codeSize);
