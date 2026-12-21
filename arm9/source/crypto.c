@@ -465,6 +465,35 @@ u32 decryptNusFirm(const Ticket *ticket, Cxi *cxi, u32 ncchSize)
     return decryptExeFs(cxi);
 }
 
+static void reverseBlocks(u8 *data, u32 size)
+{
+    for(u32 i = 0; i < size; i += AES_BLOCK_SIZE)
+        for(u32 j = 0; j < AES_BLOCK_SIZE / 2; j++)
+        {
+            u8 tmp = data[i + j];
+            data[i + j] = data[i + AES_BLOCK_SIZE - 1 - j];
+            data[i + AES_BLOCK_SIZE - 1 - j] = tmp;
+        }
+}
+
+void twlModcrypt(void *data, u32 size, const u8 *key, const u8 *ctr)
+{
+    // The DSi's AES engine takes key, counter and data with the bytes of each block in reverse order. So this is plain
+    // AES-CTR on reversed blocks. Encrypting and decrypting are the same.
+    __attribute__((aligned(4))) u8 keyRev[AES_BLOCK_SIZE], ctrRev[AES_BLOCK_SIZE];
+    for(u32 i = 0; i < AES_BLOCK_SIZE; i++)
+    {
+        keyRev[i] = key[AES_BLOCK_SIZE - 1 - i];
+        ctrRev[i] = ctr[AES_BLOCK_SIZE - 1 - i];
+    }
+
+    reverseBlocks(data, size);
+    aes_setkey(0x16, keyRev, AES_KEYNORMAL, AES_INPUT_BE | AES_INPUT_NORMAL);
+    aes_use_keyslot(0x16);
+    aes(data, data, size / AES_BLOCK_SIZE, ctrRev, AES_CTR_MODE, AES_INPUT_BE | AES_INPUT_NORMAL);
+    reverseBlocks(data, size);
+}
+
 static inline void twlConsoleInfoInit(void)
 {
     u64 twlConsoleId = ISDEVUNIT ? OTP_DEVCONSOLEID : (0x80000000ULL | (*(vu64 *)0x01FFB808 ^ 0x8C267B7B358A6AFULL));
