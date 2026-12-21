@@ -238,9 +238,9 @@ static u8* addOption(u8 *const out, const u8 type, const void *const data, const
 
 static void sendDhcp(const u8 type)
 {
-	// The same as the 3DS system sends. Otherwise some routers think this is another device and the address changes
-	// each time a game is started or closed.
-	static const char hostName[] = "Nintendo 3DS";
+	// The same as the system sends (HOST_NAME of the Makefile). Otherwise some routers think this is another device and
+	// the address changes each time a game is started or closed.
+	static const char hostName[] = HOST_NAME;
 	static const u8 parameters[6] = {1, 3, 6, 15, 28, 33};
 	u8 clientId[7] = {1}; // Ethernet.
 	memcpy(&clientId[1], g_net.mac, 6);

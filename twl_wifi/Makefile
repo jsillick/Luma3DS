@@ -9,8 +9,11 @@ include $(DEVKITARM)/base_rules
 BUILD	:=	build
 OUT		:=	bin
 
+# DHCP host name: the same as the system's.
+HOST_NAME	?=	Nintendo 3DS
+
 CFLAGS	:=	-g -O2 -DNDEBUG -std=gnu11 -Wall -Wextra -Werror -ffreestanding -fomit-frame-pointer \
-			-ffunction-sections -fdata-sections -Iinclude
+			-ffunction-sections -fdata-sections -Iinclude -DHOST_NAME='"$(HOST_NAME)"'
 LDFLAGS	:=	-g -nostdlib -Wl,--gc-sections
 # Only memcpy() and similar from newlib. There is no startup code and no system
 LIBS	:=	-lc -lgcc
