@@ -29,6 +29,7 @@
 #include "types.h"
 
 // Adds the Wi-Fi core for DS games (sd:/_nds/gen4-modern-wifi-3ds.bin from https://github.com/jsillick/gen4-modern-wifi) to the DS
-// launcher inside of the decompressed TwlBg, for Nintendo WFC over WPA or WPA2. Nothing happens without the file. The game
+// launcher inside of the decompressed TwlBg, for Nintendo WFC over WPA or WPA2, when Modern Wi-Fi is on in
+// sd:/_nds/wifi_options.ini (see twl_wifi/ds_wifi_options.h). Nothing happens without the files. The game
 // starts normally if the launcher is another version.
 void addTwlWifi(u8 *code, u32 codeSize);
