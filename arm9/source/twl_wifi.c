@@ -25,15 +25,16 @@
 */
 
 #include "twl_wifi.h"
-#include "../../twl_wifi/include/ds_wifi.h"
-#include "../../twl_wifi/include/ds_wifi_twl.h"
+#include "twl_wifi/ds_wifi.h"
+#include "twl_wifi/ds_wifi_twl.h"
 #include "memory.h"
 #include "crypto.h"
-#include "twl_wifi_bin.h"
+#include "fatfs/ff.h"
+#include <stddef.h>
 
 /*
     DS mode starts games with a DS program in TwlBg. It turns off everything that DS games shouldn't use, for example
-    the Wi-Fi chip of the 3DS, and then jumps to the game on both processors. We add our program (twl_wifi/) to it and make
+    the Wi-Fi chip of the 3DS, and then jumps to the game on both processors. We add our program (gen4-modern-wifi-3ds.bin) to it and make
     it jump there instead, see ds_wifi_twl.h. Process9 doesn't check signatures or hashes of the launcher.
 
     Most of its code is encrypted like any DSi title ("modcrypt"), but with the development key: the first 16 bytes of
@@ -156,14 +157,15 @@ static Area codeArea(const u8 *launcher, u32 field)
     return (Area){read32(launcher + field), read32(launcher + field + 12)};
 }
 
-// Changes the decrypted code. Returns false without changing anything if the code isn't the expected one.
-static bool patchCode(u8 *launcher, Area arm9, Area arm7i)
+// Changes the decrypted code if apply is set. Returns false without changing anything if the code isn't the expected one.
+static bool patchCode(u8 *launcher, Area arm9, Area arm7i, bool apply)
 {
     s32 end9   = findOnce(launcher + arm9.offset, arm9.size, arm9End, arm9EndMask, 10);
     s32 ext9   = findOnce(launcher + arm9.offset, arm9.size, arm9ExtMask, fullMask, 1);
     s32 end7   = findOnce(launcher + arm7i.offset, arm7i.size, arm7End, arm7EndMask, 8);
     s32 ext7   = findOnce(launcher + arm7i.offset, arm7i.size, arm7ExtClear, fullMask, 3);
     if(end9 < 0 || ext9 < 0 || end7 < 0 || ext7 < 0) return false;
+    if(!apply) return true;
 
     // Both processors jump to us before SCFG_EXT gets written. For other titles our file returns to the instruction
     // after the jump, see launcher.s.
@@ -237,6 +239,50 @@ static void modcrypt(u8 *launcher, const Area areas[2])
     }
 }
 
+#define CORE_PATH "sdmc:/_nds/gen4-modern-wifi-3ds.bin"
+#define CORE_ADDR 0x0DFCC000u // Where gen4-modern-wifi-3ds.bin runs. nds-bootstrap looks for it there, too.
+
+// DswHeader and DslInfo (ds_wifi.h) at the start of the binary, as words. Read like this because they contain pointers,
+// so the native test (64 bits) can use the same code.
+enum
+{
+    W_MAGIC, W_START, W_END, W_RUN, W_SHARED,
+    W_DSL_MAGIC, W_BOOT, W_CORE_SIZE, W_SUM, W_ENTRY,
+    W_COUNT,
+};
+#if UINTPTR_MAX == 0xFFFFFFFFu
+_Static_assert(sizeof(DswHeader) == W_DSL_MAGIC * 4 && sizeof(DswHeader) + sizeof(DslInfo) == W_COUNT * 4, "ds_wifi.h");
+_Static_assert(sizeof(DswHeader) + offsetof(DslInfo, coreSize) == W_CORE_SIZE * 4, "ds_wifi.h");
+_Static_assert(sizeof(DswHeader) + offsetof(DslInfo, sum) == W_SUM * 4, "ds_wifi.h");
+#endif
+
+// Opens gen4-modern-wifi-3ds.bin and checks that it's for this version of ds_wifi.h and for the 3DS (not gen4-modern-wifi-dsi.bin). Returns its size, 0 if
+// it can't be used.
+static u32 openCore(FIL *file)
+{
+    if(f_open(file, CORE_PATH, FA_READ) != FR_OK) return 0;
+
+    u32 start[W_COUNT];
+    UINT read;
+    const u32 size = f_size(file);
+    if(size > sizeof(start) && f_read(file, start, sizeof(start), &read) == FR_OK && read == sizeof(start) &&
+       start[W_MAGIC] == DSW_MAGIC && start[W_DSL_MAGIC] == DSL_MAGIC && start[W_START] == CORE_ADDR &&
+       start[W_END] > CORE_ADDR && size <= start[W_END] - CORE_ADDR && f_lseek(file, 0) == FR_OK)
+        return size;
+
+    f_close(file);
+    return 0;
+}
+
+// Reads the program behind the file in the font. Returns false if that fails.
+static bool readCore(FIL *file, u8 *program, u32 size, u32 programSize)
+{
+    UINT read;
+    const bool ok = f_read(file, program, size, &read) == FR_OK && read == size;
+    if(ok) memset(program + size, 0, programSize - size);
+    return ok;
+}
+
 void addTwlWifi(u8 *code, u32 codeSize)
 {
     u32 size;
@@ -256,37 +302,41 @@ void addTwlWifi(u8 *code, u32 codeSize)
     if(read32(launcher + HDR_ARM7 + 8) != DSL_ARM7_START || read32(launcher + HDR_ARM9I + 8) != DSL_FILE_ADDR - 4) return;
     if(encrypted && (overlaps(arm7.offset, 4, crypt) || overlaps(font.offset, font.size, crypt))) return;
 
+    FIL coreFile;
+    const u32 coreSize = openCore(&coreFile);
+    if(coreSize == 0) return;
+
     // Behind 4 empty bytes: DslFile and the program. The program doesn't get a copy of the firmware of the Wi-Fi chip.
     // It restarts the one that the 3DS side has left in the chip, see AR6K_restartFirmware().
-    const u32 programSize = (twl_wifi_bin_size + 3) & ~3;
-    if(4 + sizeof(DslFile) + programSize > font.size) return;
-
-    if(encrypted) modcrypt(launcher, crypt);
-    const bool patched = patchCode(launcher, arm9, arm7i);
-    if(encrypted) modcrypt(launcher, crypt);
-    if(!patched) return;
-
+    const u32 programSize = (coreSize + 3) & ~3;
     u8 *extra = launcher + font.offset;
     DslFile *file = (DslFile *)(extra + 4);
     u8 *program = (u8 *)(file + 1);
-    memcpy(program, twl_wifi_bin, twl_wifi_bin_size);
-    memset(program + twl_wifi_bin_size, 0, programSize - twl_wifi_bin_size);
+
+    // Only changes the launcher if both the code and the file are fine.
+    bool patched = false;
+    if(4 + sizeof(DslFile) + programSize <= font.size)
+    {
+        if(encrypted) modcrypt(launcher, crypt);
+        patched = patchCode(launcher, arm9, arm7i, false) && readCore(&coreFile, program, coreSize, programSize) &&
+                  patchCode(launcher, arm9, arm7i, true);
+        if(encrypted) modcrypt(launcher, crypt);
+    }
+    f_close(&coreFile);
+    if(!patched) return;
+
     file->magic = DSL_FILE_MAGIC;
     file->coreSize = programSize;
     file->reserved[0] = 0;
     file->reserved[1] = 0;
 
-    struct
-    {
-        DswHeader core;
-        DslInfo info;
-    } *header = (void *)program;
-    // Not done by the program itself because it doesn't have the time, see launcher.s.
-    header->info.coreSize = programSize;
-    header->info.sum = dswCalcSum(&header->core);
+    // Not done by the program itself because it doesn't have the time, see launcher.s. The sum is dswCalcSum().
+    write32(program + W_CORE_SIZE * 4, programSize);
+    const u32 *words = (const u32 *)program;
+    write32(program + W_SUM * 4, dswAddSum(dswAddSum(0, words, words + W_DSL_MAGIC), words + W_COUNT, words + programSize / 4));
 
     // The ARM9i part (only 4 empty bytes) gets loaded to DSL_FILE_ADDR - 4. It becomes the file.
-    const u32 bootOffset = header->info.boot - header->core.startAddr;
+    const u32 bootOffset = read32(program + W_BOOT * 4) - CORE_ADDR;
     const u32 fileSize = sizeof(DslFile) + programSize;
     memset(extra, 0, 4);
     write32(launcher + HDR_ARM9I, font.offset);

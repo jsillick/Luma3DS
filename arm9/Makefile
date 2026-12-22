@@ -49,7 +49,7 @@ APP_TITLE	:=	Luma3DS
 TARGET		:=	$(notdir $(CURDIR))
 BUILD		:=	build
 SOURCES		:=	source source/fatfs source/fatfs/sdmmc
-DATA		:=	data ../twl_wifi/bin
+DATA		:=	data
 INCLUDES	:=	include
 
 #---------------------------------------------------------------------------------
