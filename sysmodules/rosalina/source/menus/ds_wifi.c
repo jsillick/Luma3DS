@@ -73,8 +73,8 @@ static Result writeOptions(u32 options)
 
 void RosalinaMenu_DsWifiOptions(void)
 {
-    u32 options = readOptions();
-    u32 selected = 0;
+    const u32 loaded = readOptions();
+    u32 options = loaded, selected = 0;
     Result saveRes = 0;
 
     Draw_Lock();
@@ -99,23 +99,31 @@ void RosalinaMenu_DsWifiOptions(void)
         }
         posY += SPACING_Y;
         posY = Draw_DrawString(10, posY, COLOR_WHITE, "Tunneling needs Modern Wi-Fi.\nRemote input needs both.\n"
-                                                      "Changes apply to the next DS game.\n\nA: change, B: back");
+                                                      "Changes apply to the next DS game.\n\nA: change, B: save and go back");
         if(R_FAILED(saveRes))
             Draw_DrawFormattedString(10, posY + 2 * SPACING_Y, COLOR_RED, "Couldn't save to the SD card (0x%08lx).", saveRes);
         Draw_FlushFramebuffer();
         Draw_Unlock();
 
         const u32 pressed = waitInputWithTimeout(1000);
-        if(pressed & KEY_B) return;
+        if(pressed & KEY_B)
+        {
+            // A second B leaves without saving.
+            if(R_FAILED(saveRes)) return;
+            saveRes = options == loaded ? 0 : writeOptions(options);
+            if(R_SUCCEEDED(saveRes)) return;
+        }
         else if(pressed & KEY_DOWN) selected = (selected + 1) % DSW_OPT_COUNT;
         else if(pressed & KEY_UP) selected = (selected + DSW_OPT_COUNT - 1) % DSW_OPT_COUNT;
         else if((pressed & KEY_A) && (selected == 0 || (options & (1u << (selected - 1))) != 0))
         {
             const u32 option = 1u << selected;
-            const u32 changed = dswSetOption(options, option, !(options & option));
-            saveRes = writeOptions(changed);
-            if(R_SUCCEEDED(saveRes)) options = changed;
+            options = dswSetOption(options, option, !(options & option));
+            saveRes = 0;
         }
     }
     while(!menuShouldExit);
+
+    // The menu was closed with its buttons.
+    if(options != loaded) writeOptions(options);
 }
