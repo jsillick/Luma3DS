@@ -27,6 +27,7 @@
 #include "twl_wifi.h"
 #include "twl_wifi/ds_wifi.h"
 #include "twl_wifi/ds_wifi_twl.h"
+#include "twl_wifi/ds_wifi_options.h"
 #include "memory.h"
 #include "crypto.h"
 #include "fatfs/ff.h"
@@ -256,6 +257,18 @@ _Static_assert(sizeof(DswHeader) + offsetof(DslInfo, coreSize) == W_CORE_SIZE * 
 _Static_assert(sizeof(DswHeader) + offsetof(DslInfo, sum) == W_SUM * 4, "ds_wifi.h");
 #endif
 
+// The options that Rosalina or TWiLight Menu++ saved, 0 without the file.
+static u32 readOptions(void)
+{
+    FIL file;
+    if(f_open(&file, "sdmc:" DSW_OPTIONS_FILE, FA_READ) != FR_OK) return 0;
+    char text[DSW_OPTIONS_MAX_SIZE];
+    UINT read;
+    const bool ok = f_read(&file, text, sizeof(text), &read) == FR_OK;
+    f_close(&file);
+    return ok ? dswParseOptions(text, read) : 0;
+}
+
 // Opens gen4-modern-wifi-3ds.bin and checks that it's for this version of ds_wifi.h and for the 3DS (not gen4-modern-wifi-dsi.bin). Returns its size, 0 if
 // it can't be used.
 static u32 openCore(FIL *file)
@@ -301,6 +314,8 @@ void addTwlWifi(u8 *code, u32 codeSize)
     // Where launcher.s expects them. The first ARM7 instruction and the font are changed without decrypting them.
     if(read32(launcher + HDR_ARM7 + 8) != DSL_ARM7_START || read32(launcher + HDR_ARM9I + 8) != DSL_FILE_ADDR - 4) return;
     if(encrypted && (overlaps(arm7.offset, 4, crypt) || overlaps(font.offset, font.size, crypt))) return;
+
+    if(!(readOptions() & DSW_OPT_MODERN_WIFI)) return;
 
     FIL coreFile;
     const u32 coreSize = openCore(&coreFile);
