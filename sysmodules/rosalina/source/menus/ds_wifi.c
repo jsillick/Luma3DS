@@ -84,16 +84,16 @@ void RosalinaMenu_DsWifiOptions(void)
 
     do
     {
+        // Drawn over the last frame like Rosalina's own menus, without clearing it.
         Draw_Lock();
-        Draw_ClearFramebuffer();
         Draw_DrawString(10, 10, COLOR_TITLE, "DS Wi-Fi options");
         u32 posY = 30;
         for(u32 i = 0; i < DSW_OPT_COUNT; i++)
         {
             const u32 option = 1u << i;
             const bool available = i == 0 || (options & (option >> 1)) != 0;
-            Draw_DrawString(10, posY, COLOR_TITLE, i == selected ? ">" : " ");
-            Draw_DrawFormattedString(30, posY, available ? COLOR_WHITE : COLOR_GRAY, "%-26s %s", optionNames[i],
+            Draw_DrawCharacter(10, posY, COLOR_TITLE, i == selected ? '>' : ' ');
+            Draw_DrawFormattedString(30, posY, available ? COLOR_WHITE : COLOR_GRAY, "%-26s %-3s", optionNames[i],
                                      (options & option) ? "On" : "Off");
             posY += SPACING_Y;
         }
@@ -102,6 +102,8 @@ void RosalinaMenu_DsWifiOptions(void)
                                                       "Changes apply to the next DS game.\n\nA: change, B: save and go back");
         if(R_FAILED(saveRes))
             Draw_DrawFormattedString(10, posY + 2 * SPACING_Y, COLOR_RED, "Couldn't save to the SD card (0x%08lx).", saveRes);
+        else
+            Draw_DrawString(10, posY + 2 * SPACING_Y, COLOR_RED, "                                       ");
         Draw_FlushFramebuffer();
         Draw_Unlock();
 
