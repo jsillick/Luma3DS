@@ -28,6 +28,7 @@
 #include "twl_wifi/ds_wifi.h"
 #include "twl_wifi/ds_wifi_twl.h"
 #include "twl_wifi/ds_wifi_options.h"
+#include "twl_wifi/ds_wifi_module.h"
 #include "memory.h"
 #include "crypto.h"
 #include "fatfs/ff.h"
@@ -296,6 +297,37 @@ static bool readCore(FIL *file, u8 *program, u32 size, u32 programSize)
     return ok;
 }
 
+// The words of DswModule (ds_wifi_module.h), for the same reason as above.
+enum { M_MAGIC, M_OPTION, M_START, M_END, M_FILE_SIZE, M_SUM, M_INIT, M_COUNT = M_INIT + 2 };
+
+// Reads the option file of slot i to dst if it fits into space and sets what a loader sets. Returns its size, 0 if
+// there is none or it can't be used.
+static u32 readModule(u32 i, u8 *dst, u32 space)
+{
+    static const char *const paths[DSW_MODULE_COUNT] = {
+        "sdmc:/_nds/gen4-modern-wifi-tunnel-3ds.bin",
+        "sdmc:/_nds/gen4-modern-wifi-input-3ds.bin",
+    };
+    FIL file;
+    if(f_open(&file, paths[i], FA_READ) != FR_OK) return 0;
+
+    const u32 size = f_size(&file), slot = DSW_MODULE_SLOT(CORE_ADDR, i);
+    UINT read;
+    bool ok = size >= M_COUNT * 4 && size % 4 == 0 && size <= space && f_read(&file, dst, size, &read) == FR_OK &&
+              read == size;
+    f_close(&file);
+    ok = ok && read32(dst + M_MAGIC * 4) == DSW_MODULE_MAGIC && read32(dst + M_OPTION * 4) == dswModuleOption(i) &&
+         read32(dst + M_START * 4) == slot && read32(dst + M_END * 4) >= slot + size &&
+         read32(dst + M_END * 4) <= slot + DSW_MODULE_SIZE && read32(dst + M_FILE_SIZE * 4) == 0 &&
+         read32(dst + M_SUM * 4) == 0;
+    if(!ok) return 0;
+
+    // dswModuleSum()
+    write32(dst + M_FILE_SIZE * 4, size);
+    write32(dst + M_SUM * 4, dswAddSum(0x4D575344u, (const u32 *)dst + M_INIT, (const u32 *)(dst + size)));
+    return size;
+}
+
 void addTwlWifi(u8 *code, u32 codeSize)
 {
     u32 size;
@@ -315,7 +347,8 @@ void addTwlWifi(u8 *code, u32 codeSize)
     if(read32(launcher + HDR_ARM7 + 8) != DSL_ARM7_START || read32(launcher + HDR_ARM9I + 8) != DSL_FILE_ADDR - 4) return;
     if(encrypted && (overlaps(arm7.offset, 4, crypt) || overlaps(font.offset, font.size, crypt))) return;
 
-    if(!(readOptions() & DSW_OPT_MODERN_WIFI)) return;
+    const u32 options = readOptions();
+    if(!(options & DSW_OPT_MODERN_WIFI)) return;
 
     FIL coreFile;
     const u32 coreSize = openCore(&coreFile);
@@ -342,8 +375,15 @@ void addTwlWifi(u8 *code, u32 codeSize)
 
     file->magic = DSL_FILE_MAGIC;
     file->coreSize = programSize;
-    file->reserved[0] = 0;
-    file->reserved[1] = 0;
+
+    // The option files that are on, behind the program.
+    u32 modulesSize = 0;
+    for(u32 i = 0; i < DSW_MODULE_COUNT; i++)
+    {
+        const u32 space = font.size - 4 - sizeof(DslFile) - programSize - modulesSize;
+        file->moduleSize[i] = (options & dswModuleOption(i)) ? readModule(i, program + programSize + modulesSize, space) : 0;
+        modulesSize += file->moduleSize[i];
+    }
 
     // Not done by the program itself because it doesn't have the time, see launcher.s. The sum is dswCalcSum().
     write32(program + W_CORE_SIZE * 4, programSize);
@@ -352,7 +392,7 @@ void addTwlWifi(u8 *code, u32 codeSize)
 
     // The ARM9i part (only 4 empty bytes) gets loaded to DSL_FILE_ADDR - 4. It becomes the file.
     const u32 bootOffset = read32(program + W_BOOT * 4) - CORE_ADDR;
-    const u32 fileSize = sizeof(DslFile) + programSize;
+    const u32 fileSize = sizeof(DslFile) + programSize + modulesSize;
     memset(extra, 0, 4);
     write32(launcher + HDR_ARM9I, font.offset);
     write32(launcher + HDR_ARM9I + 12, (4 + fileSize + 0x1FF) & ~0x1FF);
