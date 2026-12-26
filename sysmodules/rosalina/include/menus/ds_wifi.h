@@ -26,6 +26,6 @@
 
 #pragma once
 
-// The Wi-Fi options for DS games (Modern Wi-Fi, tunneling, remote input) in sd:/_nds/wifi_options.ini, which
+// The Wi-Fi options for DS games (Modern Wi-Fi, remote input) in sd:/_nds/wifi_options.ini, which
 // TWiLight Menu++ shares. Luma3DS reads them when it starts DS mode (arm9/source/twl_wifi.c).
 void RosalinaMenu_DsWifiOptions(void);

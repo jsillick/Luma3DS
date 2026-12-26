@@ -305,7 +305,6 @@ enum { M_MAGIC, M_OPTION, M_START, M_END, M_FILE_SIZE, M_SUM, M_INIT, M_COUNT = 
 static u32 readModule(u32 i, u8 *dst, u32 space)
 {
     static const char *const paths[DSW_MODULE_COUNT] = {
-        "sdmc:/_nds/gen4-modern-wifi-tunnel-3ds.bin",
         "sdmc:/_nds/gen4-modern-wifi-input-3ds.bin",
     };
     FIL file;
@@ -375,6 +374,7 @@ void addTwlWifi(u8 *code, u32 codeSize)
 
     file->magic = DSL_FILE_MAGIC;
     file->coreSize = programSize;
+    file->reserved = 0;
 
     // The option files that are on, behind the program.
     u32 modulesSize = 0;
