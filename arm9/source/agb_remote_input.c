@@ -237,6 +237,10 @@ u32 addAgbRemoteInput(Cxi *cxi, u8 *code, u32 codeSize, u32 maxSize)
     info->dataCodeSet.phyRegionSize = (info->dataCodeSet.size + 0xFFF) >> 12;
     info->bssSize = 0;
 
+#ifdef LINK_TEST
+    cxi->exHeader.aci[0xE] |= 2 << 2; // Affinity mask: Also allow threads on core 1.
+#endif
+
     u32 mediaUnitShift = 9 + cxi->ncch.flags[6];
     ExeFsHeader *exefs = (ExeFsHeader *)(code - sizeof(ExeFsHeader));
     u32 newCxiSize = (u32)(code - (u8 *)cxi) + newCodeSize;

@@ -740,6 +740,9 @@ u32 patchAgbFirm(bool loadFromStorage, bool doUnitinfoPatch)
 
     //Only if it was running in Rosalina when the game was launched
     bool agbRemoteInput = (configData.mcuConfigFlags & MCUCFG_FLAG_INPUT_REDIRECTION) != 0;
+#ifdef LINK_TEST
+    agbRemoteInput = true;
+#endif
     if(loadFromStorage || agbRemoteInput)
     {
         mergeSection0(AGB_FIRM, 0, loadFromStorage, agbRemoteInput);

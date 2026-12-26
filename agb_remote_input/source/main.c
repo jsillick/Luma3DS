@@ -38,6 +38,9 @@
 #include "data_block.h"
 #include "message.h"
 #include "remote_input_arm11.h"
+#ifdef LINK_TEST
+#include "link_test.h"
+#endif
 
 // The lowest. The default for threads in AgbBg is 0x30 and the kernel doesn't switch between threads with the same
 // priority on its own, so we would block them while waiting for the hardware.
@@ -143,6 +146,9 @@ static void threadMain(void *arg)
 
         const bool wasConnected = connected;
         connected = s->connected != 0;
+#ifdef LINK_TEST
+        linkTestSetWifi(connected);
+#endif
         if(connected && !wasConnected)
         {
             failed = false;
@@ -165,6 +171,10 @@ static void threadMain(void *arg)
 // Returns the pressed buttons for the GBA.
 u32 agbInputGetPressed(void)
 {
+#ifdef LINK_TEST
+    linkTestFrame();
+#endif
+
     static u32 frame = 0, lastPressed = 0, blocked = 0;
     if(frame <= THREAD_START_FRAME && frame++ == THREAD_START_FRAME)
     {
