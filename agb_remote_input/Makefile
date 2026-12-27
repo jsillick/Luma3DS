@@ -38,6 +38,11 @@ $(OUT)/$(TARGET).bin: $(BUILD)/$(TARGET).elf
 $(BUILD)/$(TARGET).elf: $(OBJECTS) linker.ld
 	@$(CC) $(LDFLAGS) $(OBJECTS) -lgcc -o $@
 
+$(BUILD)/gen3_patch.c.o: $(BUILD)/gen3_client.h
+
+$(BUILD)/gen3_client.h: $(wildcard gen3/source/* gen3/linker.ld include/gen3_*.h)
+	@$(MAKE) -C gen3
+
 $(BUILD)/%.c.o: source/%.c
 	@mkdir -p $(@D)
 	@echo $(notdir $<)
