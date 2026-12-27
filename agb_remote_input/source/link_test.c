@@ -29,6 +29,7 @@
 #include "svc.h"
 #include "mem_map.h"
 #include "link_test.h"
+#include "game_link.h"
 #include "link_test_proto.h"
 
 #define REG_LGY_PADCNT   (*(const vu16 *)(IO_COMMON_BASE + 0x4110A)) // Mirror of the GBA's KEYCNT.
@@ -42,8 +43,7 @@
 #define SLICE_TICKS      (2 * TICKS_PER_MS)
 #define YIELD_NS         (200000ll)
 
-// AgbBg doesn't seem to be allowed to have more than one additional thread, so the one for Wi-Fi does both. On core 1
-// it never has to sleep. The Wi-Fi code only gets time while the game doesn't use the link, except for a bit after
+// One thread does everything. On core 1 it never has to sleep. The Wi-Fi code only gets time while the game doesn't use the link, except for a bit after
 // each slice.
 
 static alignas(8) u8 g_stack2[0x1000];
@@ -54,7 +54,7 @@ static vu32 g_giveUp = 0;          // The thread on core 1 must not start anymor
 static bool g_core1;
 static vu32 g_wifi[LT_WIFI_WORDS];
 
-void linkTestPoll(void)
+void linkPoll(void)
 {
     const u32 start = (u32)svcGetSystemTick();
     u32 now = start;
@@ -84,13 +84,13 @@ void linkTestPoll(void)
     } while(g_link.state != LT_ST_IDLE && now - start < SLICE_TICKS);
 }
 
-void linkTestWait(s64 ns)
+void linkWait(s64 ns)
 {
     const u32 ticks = (u32)((u32)ns / 1000 * TICKS_PER_MS / 1000);
     const u32 start = (u32)svcGetSystemTick();
     do
     {
-        linkTestPoll();
+        linkPoll();
         if(!g_core1) svcSleepThread(YIELD_NS); // The rest of AgbBg has a higher priority, but the kernel needs some time too.
     } while((u32)svcGetSystemTick() - start < ticks);
 }
@@ -100,23 +100,19 @@ void linkTestSetStage(u32 stage)
     g_wifi[LT_WIFI_STAGE] = stage;
 }
 
-void linkTestThreadStart(void)
+void linkThreadStart(void)
 {
     if(g_giveUp != 0 && g_core1) svcExitThread();
     g_alive = 1;
     linkTestSetStage(LT_STAGE_RUNNING);
-    while(g_frame < WIFI_FRAME) linkTestWait(1000000ll);
+    while(g_frame < WIFI_FRAME) linkWait(1000000ll);
 }
 
-void linkTestFrame(void (*thread)(void *), void *stackTop)
+void linkFrame(void (*thread)(void *), void *stackTop)
 {
     u32 handle = 0;
     if(g_frame == 0)
     {
-        // AgbBg's threads may now also run on core 1 and would interrupt ours. Keep this one on core 0.
-        const u32 mask = 1;
-        g_wifi[LT_WIFI_AFFINITY] = (u32)svcSetThreadAffinityMask(CUR_THREAD_HANDLE, &mask, 2);
-
         g_core1 = true;
         const s32 res = svcCreateThread(&handle, thread, NULL, stackTop, THREAD_PRIORITY, 1);
         g_wifi[LT_WIFI_THREAD] = (u32)res;
@@ -151,5 +147,24 @@ void linkTestSetWifi(const DsrShared *s)
     g_wifi[LT_WIFI_BAD_STATUS] = s->badStatus;
     g_wifi[LT_WIFI_CHIP_ID]    = s->chipId;
     g_wifi[LT_WIFI_REASON]     = s->disconnectReason;
+}
+
+u32 linkSendPacket(void *packet)
+{
+    (void)packet;
+    return 0;
+}
+
+void linkReceivePacket(const void *packet, u32 size)
+{
+    (void)packet;
+    (void)size;
+}
+
+void linkPatchGame(void) {}
+
+bool linkIsPatched(void)
+{
+    return false;
 }
 #endif

@@ -33,10 +33,6 @@ s32 svcCreateThread(u32 *handle, void (*entry)(void *), void *arg, void *stackTo
 void __attribute__((noreturn)) svcExitThread(void);
 void svcSleepThread(s64 ns);
 u64 svcGetSystemTick(void);
-#ifdef LINK_TEST
-s32 svcSetThreadAffinityMask(u32 thread, const void *mask, s32 numCores); // Luma's Arm9 code allows this one.
-#define CUR_THREAD_HANDLE   (0xFFFF8000u)
-#endif
 
 // Writes the data cache back to memory.
 s32 svcStoreProcessDataCache(u32 process, const void *addr, u32 size);

@@ -58,7 +58,6 @@ enum
 	LT_WIFI_CHIP_ID,
 	LT_WIFI_REASON,     // For the last disconnect.
 	LT_WIFI_THREAD,     // Results of the system calls.
-	LT_WIFI_AFFINITY,
 	LT_WIFI_STAGE,      // LT_STAGE_...
 	LT_WIFI_WORDS
 };

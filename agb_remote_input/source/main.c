@@ -29,7 +29,8 @@
 
     This runs inside of AgbBg, the only process on the Arm11 side of AGB_FIRM. Luma's Arm9 code adds it to AgbBg
     and hooks the function that sets the GBA button override registers once per frame.
-    Everything about WiFi is in a separate program, see remote_input/. It runs in our own low priority thread.
+    Everything about WiFi is in a separate program, see remote_input/. It runs in our own low priority thread
+    together with the link cable for some games (see game_link.h).
 */
 
 #include "types.h"
@@ -37,25 +38,19 @@
 #include "agb_bg.h"
 #include "data_block.h"
 #include "message.h"
+#include "game_link.h"
 #include "remote_input_arm11.h"
 #ifdef LINK_TEST
 #include "link_test.h"
 #include "link_test_proto.h"
 #endif
 
-// The lowest. The default for threads in AgbBg is 0x30 and the kernel doesn't switch between threads with the same
-// priority on its own, so we would block them while waiting for the hardware.
-#define THREAD_PRIORITY  (0x3F)
-#define THREAD_CORE      (-2)   // Default of the process.
 #define RUN_US           (10000u)
-#define UPDATE_NS        (5000000ll)
+#define UPDATE_NS        (1000000ll)
 #define CONNECT_NS       (1000000ll)
 
 // AgbBg gets 0x10100000-0x10500000 mapped here by the AGB_FIRM kernel, accessible from user mode.
 #define IO_COMMON_BASE   (0x1EC00000u)
-
-// Don't slow down the start of the game.
-#define THREAD_START_FRAME  (300u) // ~5 seconds.
 
 // Values for DsrShared.error.
 #define ERR_NOT_FOUND    (9u)
@@ -72,9 +67,7 @@ extern const vu32 g_runEnd; // Filled in by Luma. See start.s
 
 static u32 getTicks(void)
 {
-#ifdef LINK_TEST
-    linkTestPoll(); // The Wi-Fi code calls this all the time while it waits.
-#endif
+    linkPoll(); // The Wi-Fi code calls this all the time while it waits.
     return (u32)svcGetSystemTick();
 }
 
@@ -84,7 +77,8 @@ static const RiApi *startWifiCode(void)
     const RiHeader *header = (const RiHeader *)__data_block__.wifiCode;
     if(header->magic != RI_MAGIC || header->version != RI_VERSION || header->size != g_runEnd - (u32)header) return NULL;
 
-    RiHost host = {.ioBase = IO_COMMON_BASE, .getTicks = getTicks, .ticksPerMs = TICKS_PER_MS};
+    RiHost host = {.ioBase = IO_COMMON_BASE, .getTicks = getTicks, .ticksPerMs = TICKS_PER_MS,
+                   .peerSend = linkSendPacket, .peerReceive = linkReceivePacket};
     for(u32 i = 0; i < 16; i++) host.random[i] = __data_block__.random[i];
 
     const RiStartFunc start = (RiStartFunc)((u32)header + header->startOffset);
@@ -105,7 +99,7 @@ static void showConnected(const DsrShared *s)
     }
     *out = '\0';
 
-    messageShow("Wi-Fi connected", text);
+    messageShow(linkIsPatched() ? "Wi-Fi link ready" : "Wi-Fi connected", text);
 }
 
 static void showFailed(u32 error)
@@ -127,8 +121,8 @@ static void threadMain(void *arg)
 {
     (void)arg;
 
+    linkThreadStart();
 #ifdef LINK_TEST
-    linkTestThreadStart();
     linkTestSetStage(LT_STAGE_START);
 #endif
     const RiApi *api = startWifiCode();
@@ -177,12 +171,7 @@ static void threadMain(void *arg)
         }
         failures = s->failures;
 
-#ifdef LINK_TEST
-        do linkTestWait(connected ? UPDATE_NS : CONNECT_NS); while(s->stopped);
-#else
-        if(s->stopped) svcExitThread(); // Trying again doesn't help.
-        svcSleepThread(connected ? UPDATE_NS : CONNECT_NS);
-#endif
+        do linkWait(connected ? UPDATE_NS : CONNECT_NS); while(s->stopped); // Trying again doesn't help then.
     }
 }
 
@@ -190,21 +179,9 @@ static void threadMain(void *arg)
 // Returns the pressed buttons for the GBA.
 u32 agbInputGetPressed(void)
 {
-#ifdef LINK_TEST
-    linkTestFrame(threadMain, threadStack + sizeof(threadStack));
-#endif
+    linkFrame(threadMain, threadStack + sizeof(threadStack));
 
     static u32 lastPressed = 0, blocked = 0;
-#ifndef LINK_TEST
-    static u32 frame = 0;
-    if(frame <= THREAD_START_FRAME && frame++ == THREAD_START_FRAME)
-    {
-        // On errors the game continues without us.
-        u32 handle = 0;
-        svcCreateThread(&handle, threadMain, NULL, threadStack + sizeof(threadStack), THREAD_PRIORITY, THREAD_CORE);
-    }
-#endif
-
     if(remoteHome != 0)
     {
         remoteHome = 0;

@@ -740,7 +740,7 @@ u32 patchAgbFirm(bool loadFromStorage, bool doUnitinfoPatch)
 
     //Only if it was running in Rosalina when the game was launched
     bool agbRemoteInput = (configData.mcuConfigFlags & MCUCFG_FLAG_INPUT_REDIRECTION) != 0;
-#ifdef LINK_TEST
+#if defined(LINK_TEST) || defined(GBA_WIFI_ALWAYS)
     agbRemoteInput = true;
 #endif
     if(loadFromStorage || agbRemoteInput)

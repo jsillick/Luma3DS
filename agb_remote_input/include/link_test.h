@@ -31,9 +31,5 @@
 
 // Only in builds with LINK_TEST=1. See link_test/README.md. Don't start other GBA games with such a build.
 
-void linkTestFrame(void (*thread)(void *), void *stackTop); // Once per frame. Starts the thread on the first call.
-void linkTestThreadStart(void);         // The thread must call this first.
-void linkTestPoll(void);                // The thread must call this all the time. Returns after a short time.
-void linkTestWait(s64 ns);              // Same but for this time.
 void linkTestSetStage(u32 stage);
 void linkTestSetWifi(const DsrShared *s); // NULL: The Wi-Fi code is not valid.

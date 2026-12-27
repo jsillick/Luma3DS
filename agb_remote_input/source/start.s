@@ -39,10 +39,13 @@ g_runEnd:
     .word agbInputHook      @ Thumb, bit 0 set.
     .word agbInitHook       @ Same. But this one is called at the load address.
     .word agbPresentHook    @ Thumb, bit 0 set.
+    .word agbLoadedHook     @ Thumb, bit 0 set.
 initOriginal:
     .word 0                 @ Filled in by Luma: The function agbInitHook was hooked into.
 presentOriginal:
     .word 0                 @ Same for agbPresentHook.
+loadedOriginal:
+    .word 0                 @ Same for agbLoadedHook.
 .global g_agbBg
 g_agbBg:
     .word 0, 0, 0, 0        @ Filled in by Luma: Addresses of AgbBg's variables. See agb_bg.h
@@ -118,4 +121,26 @@ agbPresentHook:
     ldr r12, =presentOriginal
     ldr r12, [r12]
     bx r12
+.pool
+
+@ Called instead of loadedOriginal after the game was loaded. That one fills the rest of the GBA's ROM area with 0xFF.
+.section .text.agbLoadedHook, "ax", %progbits
+.thumb
+.align 2
+.global agbLoadedHook
+.thumb_func
+.type agbLoadedHook, %function
+agbLoadedHook:
+    bx pc
+    nop
+.arm
+    push {r4, lr}
+    ldr r12, =loadedOriginal
+    ldr r12, [r12]
+    blx r12
+    mov r4, r0
+    bl linkPatchGame
+    mov r0, r4
+    pop {r4, lr}
+    bx lr
 .pool

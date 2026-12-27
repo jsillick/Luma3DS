@@ -52,8 +52,10 @@ typedef struct
     u32 inputHook;    // Same.
     u32 initHook;     // Same but must be called at the load address.
     u32 presentHook;  // Runtime address.
+    u32 loadedHook;   // Same.
     u32 initOriginal; // Filled in by us. Same for everything below.
     u32 presentOriginal;
+    u32 loadedOriginal;
     u32 padState;
     u32 state;
     u32 events;
@@ -177,6 +179,17 @@ u32 addAgbRemoteInput(Cxi *cxi, u8 *code, u32 codeSize, u32 maxSize)
     if(presentOffset >= fastMem->size) return 0;
     u32 presentAddr = FAST_MEM_ADDR + presentOffset;
 
+    // The function that is called after the game was loaded. Arguments for the one before it, its result and then the call:
+    // bl (other); asrs r0, r0, #31; adds r0, r0, #1; beq (behind it); bl (this one)
+    static const u8 loadedPattern[] = {0x12, 0xF0, 0xEA, 0xFD, 0xC0, 0x17, 0x40, 0x1C, 0x29, 0xD0};
+    u8 *loadedOff = memsearch(code, loadedPattern, codeSize, sizeof(loadedPattern));
+    if(loadedOff == NULL) return 0;
+
+    loadedOff += sizeof(loadedPattern);
+    u32 loadedOffset = (u32)(loadedOff - code) - (fastMem->src - baseAddr);
+    if(loadedOffset >= fastMem->size) return 0;
+    u32 loadedAddr = FAST_MEM_ADDR + loadedOffset;
+
     // Startup code after the copy to AXIWRAM. The GBA is not running yet:
     // ldr r0, =0x08000D70; bl (this one); ldr r0, [r4]
     static const u8 initPattern[] = {0x24, 0x48, 0x00, 0xF0, 0x21, 0xF9, 0x20, 0x68};
@@ -209,12 +222,14 @@ u32 addAgbRemoteInput(Cxi *cxi, u8 *code, u32 codeSize, u32 maxSize)
 
     // The function for the input does what the 2 replaced instructions did
     if(!isInBlRange(inputAddr, header->inputHook) || !isInBlRange(initAddr, initHook) ||
-       !isInBlRange(presentAddr, header->presentHook)) return 0;
+       !isInBlRange(presentAddr, header->presentHook) || !isInBlRange(loadedAddr, header->loadedHook)) return 0;
     u32 initOriginal = readThumbBl((u16 *)initOff, initAddr) | 1;
     u32 presentOriginal = readThumbBl((u16 *)presentOff, presentAddr) | 1;
+    u32 loadedOriginal = readThumbBl((u16 *)loadedOff, loadedAddr) | 1;
     writeThumbBl((u16 *)inputOff, inputAddr, header->inputHook);
     writeThumbBl((u16 *)initOff, initAddr, initHook);
     writeThumbBl((u16 *)presentOff, presentAddr, header->presentHook);
+    writeThumbBl((u16 *)loadedOff, loadedAddr, header->loadedHook);
 
     // The kernel loads everything as one block. This includes .bss now because we are behind it.
     memset(code + codeSize, 0, newCodeSize - codeSize);
@@ -223,6 +238,7 @@ u32 addAgbRemoteInput(Cxi *cxi, u8 *code, u32 codeSize, u32 maxSize)
     newHeader->runEnd = header->dataBlock + sizeof(DataBlock) + wifiSize;
     newHeader->initOriginal = initOriginal;
     newHeader->presentOriginal = presentOriginal;
+    newHeader->loadedOriginal = loadedOriginal;
     newHeader->padState = padState;
     newHeader->state = state + 6;
     newHeader->events = powerEvent - 0x14; // The one for the HOME button is in front of it.
@@ -236,14 +252,6 @@ u32 addAgbRemoteInput(Cxi *cxi, u8 *code, u32 codeSize, u32 maxSize)
     info->dataCodeSet.size += newCodeSize - codeSize;
     info->dataCodeSet.phyRegionSize = (info->dataCodeSet.size + 0xFFF) >> 12;
     info->bssSize = 0;
-
-#ifdef LINK_TEST
-    cxi->exHeader.aci[0xE] |= 2 << 2; // Affinity mask: Also allow threads on core 1.
-
-    // Allow svcSetThreadAffinityMask (0x0B). Kernel capabilities with the top bits 11110 are lists of system calls.
-    u32 *caps = (u32 *)(cxi->exHeader.aci + 0x170);
-    for(u32 i = 0; i < 28; i++) if((caps[i] >> 24) == 0xF0) caps[i] |= 1 << 0x0B;
-#endif
 
     u32 mediaUnitShift = 9 + cxi->ncch.flags[6];
     ExeFsHeader *exefs = (ExeFsHeader *)(code - sizeof(ExeFsHeader));

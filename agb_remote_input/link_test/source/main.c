@@ -327,7 +327,7 @@ static void test(void)
 	      s.wifi[LT_WIFI_RUNS]);
 	print("sd %lX %lX r %lu", s.wifi[LT_WIFI_BAD_CMD], s.wifi[LT_WIFI_BAD_STATUS], s.wifi[LT_WIFI_REASON]);
 	print("chip %lX, core %lu, st %lu", s.wifi[LT_WIFI_CHIP_ID], s.core, s.wifi[LT_WIFI_STAGE]);
-	print("thr %lX aff %lX", s.wifi[LT_WIFI_THREAD], s.wifi[LT_WIFI_AFFINITY]);
+	print("thr %lX", s.wifi[LT_WIFI_THREAD]);
 	print("Wrong: GBA %lu, 3DS %lu", g.errors, s.errors);
 	if(failed()) return;
 
@@ -340,7 +340,7 @@ int main(void)
 	*(volatile u16*)0x4000204 = 0x4317; // Normal ROM and SRAM wait states.
 	initScreen();
 	startClock();
-	print("Link test 3");
+	print("Link test 4");
 
 	// Remove old results so they can't be mistaken for new ones.
 	for(u32 i = g_sramPos; i < 0x8000; i++) SRAM[i] = 0;
