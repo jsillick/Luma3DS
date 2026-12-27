@@ -33,7 +33,8 @@ static uint16_t readKeys(struct mKeyCallback *const cb)
 	if(g_mode == MODE_WRONG_BITS && (g_reads % 100003) < 6 && g_frames > 200) keycnt ^= 4;
 	if(!(g_mode == MODE_STOPS && g_link.stats.bytes >= 100000))
 	{
-		g_link.stats.wifi   = 1;
+		g_link.stats.wifi[LT_WIFI_CONNECTED] = g_frames > 1200;
+		g_link.stats.wifi[LT_WIFI_RUNS] = g_frames;
 		g_link.stats.core   = 1;
 		last = ltArm11Step(&g_link, keycnt, g_frames / 2);
 	}
@@ -66,7 +67,7 @@ int main(int argc, char **argv)
 	g_gba->keyCallback = &cb;
 
 	char *text = NULL;
-	for(g_frames = 0; g_frames < 60 * 90; g_frames++)
+	for(g_frames = 0; g_frames < 60 * 120; g_frames++)
 	{
 		core->runFrame(core);
 		if(g_frames % 60 != 0) continue;

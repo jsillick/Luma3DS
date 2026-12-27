@@ -27,8 +27,9 @@
 #pragma once
 
 #include "types.h"
+#include "remote_input_arm11.h"
 
 // Only in builds with LINK_TEST=1. See link_test/README.md. Don't start other GBA games with such a build.
 
 void linkTestFrame(void);               // Once per frame. Starts the test on the first call.
-void linkTestSetWifi(bool connected);
+void linkTestSetWifi(const DsrShared *s); // NULL: The Wi-Fi code is not valid.

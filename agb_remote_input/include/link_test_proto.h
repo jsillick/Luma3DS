@@ -43,6 +43,23 @@
 #define LT_SEED_GBA    (0x12345678u)
 #define LT_SEED_ARM11  (0x9ABCDEF1u)
 
+// About the Wi-Fi code. See DsrShared and WifiStep.
+enum
+{
+	LT_WIFI_CONNECTED = 0,
+	LT_WIFI_RUNS,       // How often it got some time.
+	LT_WIFI_TRIES,
+	LT_WIFI_STEP,
+	LT_WIFI_BOOT_STEP,
+	LT_WIFI_ERROR,      // The last one and the step it happened in.
+	LT_WIFI_ERROR_STEP,
+	LT_WIFI_BAD_CMD,
+	LT_WIFI_BAD_STATUS,
+	LT_WIFI_CHIP_ID,
+	LT_WIFI_REASON,     // For the last disconnect.
+	LT_WIFI_WORDS
+};
+
 typedef struct
 {
 	uint32_t seenOnes;  // KEYCNT bits that were 1 at some time.
@@ -50,8 +67,8 @@ typedef struct
 	uint32_t bytes;     // Data bytes received.
 	uint32_t errors;    // Data bytes that were wrong.
 	uint32_t enters;    // How often the game started the link.
-	uint32_t wifi;      // 1 if remote input is connected.
 	uint32_t core;      // The one the ARM11 polls on.
+	uint32_t wifi[LT_WIFI_WORDS];
 } LtStats;
 
 typedef struct

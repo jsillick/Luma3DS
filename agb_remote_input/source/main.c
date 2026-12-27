@@ -126,6 +126,9 @@ static void threadMain(void *arg)
     const RiApi *api = startWifiCode();
     if(api == NULL)
     {
+#ifdef LINK_TEST
+        linkTestSetWifi(NULL);
+#endif
         messageShow("Remote input", "Wi-Fi code not valid");
         svcExitThread();
     }
@@ -136,6 +139,9 @@ static void threadMain(void *arg)
     while(true)
     {
         api->run(RUN_US);
+#ifdef LINK_TEST
+        linkTestSetWifi(s);
+#endif
 
         // It turns WiFi off, releases all buttons and tries again on errors.
         remotePressed = s->pressed & 0x3FFu;
@@ -146,9 +152,6 @@ static void threadMain(void *arg)
 
         const bool wasConnected = connected;
         connected = s->connected != 0;
-#ifdef LINK_TEST
-        linkTestSetWifi(connected);
-#endif
         if(connected && !wasConnected)
         {
             failed = false;

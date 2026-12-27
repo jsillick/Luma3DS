@@ -31,10 +31,11 @@ typedef uint32_t u32;
 
 #define CLOCK         (16777216u)
 #define TIMEOUT       (CLOCK / 10) // For one byte.
-#define THROUGHPUT_SECONDS  (20u)
+#define SPEED_SECONDS (8u)
 #define BLOCK_SIZE    (16384u)
-#define LATENCY_BYTES (20000u)
-#define FRAMES        (600u)
+#define FRAMES        (300u)
+#define WIFI_SECONDS  (60u)
+#define SLOW          (CLOCK / 2000) // For one byte. Longer ones are counted as a pause.
 #define FRAME_BYTES   (64u)        // 4 players with 16 bytes, the most a game with the link cable uses per frame.
 
 // So the linker doesn't drop it and tools know which save chip this uses.
@@ -48,6 +49,9 @@ static struct
 	u32 errors;     // Wrong bytes from the ARM11.
 	u32 bytes;
 	bool timeout;
+	u32 pauses;
+	u32 pauseLine;  // Of the display, where the longest one started.
+	u32 pauseTime;
 } g;
 
 static u32 g_line, g_sramPos;
@@ -155,13 +159,11 @@ IWRAM_ARM static u32 transfer(const u32 out)
 	return 0;
 }
 
-// Returns the longest time for a byte if measure is true.
-IWRAM_ARM static u32 transferData(const u32 size, const bool measure)
+IWRAM_ARM static void transferData(const u32 size)
 {
 	transfer(LT_CMD_DATA);
 	for(u32 i = 0; i < 3; i++) transfer(size>>(8 * i) & 0xFFu);
 
-	u32 longest = 0;
 	for(u32 i = 0; i < size && !g.timeout; i++)
 	{
 		// Same as ltNext(), but that would be Thumb code in ROM.
@@ -169,12 +171,21 @@ IWRAM_ARM static u32 transferData(const u32 size, const bool measure)
 		x ^= x<<13; x ^= x>>17; x ^= x<<5;
 		g.rngOut = x;
 
-		const u32 start = (measure ? getClock() : 0);
+		const u32 line  = REG_VCOUNT;
+		const u32 start = REG_TM2D | (u32)REG_TM3D<<16; // Can be wrong once in a while, see below.
 		const u32 in = transfer(x & 0xFFu);
-		if(measure)
+		if(((REG_TM2D - start) & 0xFFFFu) >= SLOW)
 		{
 			const u32 time = getClock() - start;
-			if(time > longest) longest = time;
+			if(time < CLOCK)
+			{
+				g.pauses++;
+				if(time > g.pauseTime)
+				{
+					g.pauseTime = time;
+					g.pauseLine = line;
+				}
+			}
 		}
 
 		x = g.rngIn;
@@ -183,8 +194,6 @@ IWRAM_ARM static u32 transferData(const u32 size, const bool measure)
 		if(in != (x & 0xFFu)) g.errors++;
 		g.bytes++;
 	}
-
-	return longest;
 }
 
 static bool enter(const u32 extra)
@@ -218,6 +227,52 @@ static bool failed(void)
 	return true;
 }
 
+static void readStats(LtStats *const s)
+{
+	transfer(LT_CMD_STATS);
+	for(u32 i = 0; i < sizeof(*s); i++) ((u8*)s)[i] = (u8)transfer(0);
+}
+
+static void waitLine(const u32 line)
+{
+	while(REG_VCOUNT == line);
+	while(REG_VCOUNT != line);
+}
+
+// Like a game would use it. Returns the longest time.
+static u32 testFrames(const u32 line)
+{
+	u32 longest = 0;
+	for(u32 i = 0; i < FRAMES && !g.timeout; i++)
+	{
+		waitLine(line);
+		const u32 start = getClock();
+		transferData(FRAME_BYTES);
+		const u32 time = getClock() - start;
+		if(time > longest) longest = time;
+	}
+	return longest;
+}
+
+static void runTests(const char *const title)
+{
+	print("- %s", title);
+	const u32 bytes = g.bytes, errors = g.errors;
+	g.pauses = g.pauseTime = g.pauseLine = 0;
+	uint64_t clocks = 0;
+	while(clocks < (uint64_t)SPEED_SECONDS * CLOCK && !g.timeout)
+	{
+		const u32 start = getClock();
+		transferData(BLOCK_SIZE);
+		clocks += getClock() - start;
+	}
+	print("%lu bytes/s, %lu wrong", (u32)((uint64_t)(g.bytes - bytes) * CLOCK / clocks), g.errors - errors);
+	print("%lu pauses, %lu us, line %lu", g.pauses, toUs(g.pauseTime), g.pauseLine);
+
+	const u32 a = testFrames(160), b = testFrames(40), c = testFrames(100);
+	print("Frame max %lu %lu %lu us", toUs(a), toUs(b), toUs(c));
+}
+
 static void test(void)
 {
 	// What arrives in each direction without any protocol. Each bit alone for 2 frames.
@@ -246,55 +301,37 @@ static void test(void)
 	print("Link: %s", ok ? "OK" : "FAILED");
 	if(!ok) return;
 
-	// Speed.
-	print("Speed test, %lu s...", (u32)THROUGHPUT_SECONDS);
-	u32 seconds = 0, clocks = 0;
-	while(seconds < THROUGHPUT_SECONDS && !g.timeout)
-	{
-		const u32 start = getClock();
-		transferData(BLOCK_SIZE, false);
-		clocks += getClock() - start;
-		while(clocks >= CLOCK) { clocks -= CLOCK; seconds++; }
-	}
-	const u32 ms = seconds * 1000 + (u32)((uint64_t)clocks * 1000 / CLOCK);
-	print("%lu bytes, %lu wrong", g.bytes, g.errors);
-	print("%lu bytes/s each way", (u32)((uint64_t)g.bytes * 1000 / ms));
+	runTests("No Wi-Fi yet");
 	if(failed()) return;
 
-	// The slowest single byte.
-	u32 errors = g.errors;
-	u32 time = transferData(LATENCY_BYTES, true);
-	print("Slowest byte: %lu us, %lu wrong", toUs(time), g.errors - errors);
-	if(failed()) return;
-
-	// Like a game would use it.
-	errors = g.errors;
-	u32 longest = 0;
-	uint64_t sum = 0;
-	for(u32 i = 0; i < FRAMES && !g.timeout; i++)
-	{
-		waitVblank();
-		const u32 start = getClock();
-		transferData(FRAME_BYTES, false);
-		time = getClock() - start;
-		sum += time;
-		if(time > longest) longest = time;
-	}
-	print("%lu bytes per frame:", (u32)FRAME_BYTES);
-	print(" average %lu us", toUs((u32)(sum / FRAMES)));
-	print(" slowest %lu us, %lu wrong", toUs(longest), g.errors - errors);
-	if(failed()) return;
-
+	// Wait for it.
 	LtStats s;
-	transfer(LT_CMD_STATS);
-	for(u32 i = 0; i < sizeof(s); i++) ((u8*)&s)[i] = (u8)transfer(0);
-	print("3DS: %lu bytes, %lu wrong", s.bytes, s.errors);
-	print("To 3DS 1:%04lX 0:%04lX", s.seenOnes, s.seenZeros);
-	print("Wi-Fi: %s, core %lu", s.wifi ? "on" : "off", s.core);
+	const u32 line = g_line, sram = g_sramPos;
+	for(u32 i = 0; ; i++)
+	{
+		readStats(&s);
+		g_line    = line;
+		g_sramPos = sram;
+		print("Wi-Fi: %lu s, step %lu, try %lu", i, s.wifi[LT_WIFI_STEP], s.wifi[LT_WIFI_TRIES]);
+		if(failed()) return;
+		if(s.wifi[LT_WIFI_CONNECTED] != 0 || i == WIFI_SECONDS) break;
+		for(u32 j = 0; j < 60; j++) waitVblank();
+	}
+
+	const bool wifi = s.wifi[LT_WIFI_CONNECTED] != 0;
+	runTests(wifi ? "Wi-Fi connected" : "Wi-Fi NOT connected");
+	if(failed()) return;
+
+	readStats(&s);
+	print("err %lX in %lu, boot %lu, run %lu", s.wifi[LT_WIFI_ERROR], s.wifi[LT_WIFI_ERROR_STEP], s.wifi[LT_WIFI_BOOT_STEP],
+	      s.wifi[LT_WIFI_RUNS]);
+	print("sd %lX %lX r %lu", s.wifi[LT_WIFI_BAD_CMD], s.wifi[LT_WIFI_BAD_STATUS], s.wifi[LT_WIFI_REASON]);
+	print("chip %lX, core %lu", s.wifi[LT_WIFI_CHIP_ID], s.core);
+	print("Wrong: GBA %lu, 3DS %lu", g.errors, s.errors);
 	if(failed()) return;
 
 	const bool good = g.errors == 0 && s.errors == 0 && s.bytes == g.bytes;
-	print(good ? "RESULT: PASSED" : "RESULT: FAILED");
+	print("RESULT: LINK %s, WI-FI %s", good ? "OK" : "BAD", wifi ? "OK" : "BAD");
 }
 
 int main(void)
@@ -302,7 +339,7 @@ int main(void)
 	*(volatile u16*)0x4000204 = 0x4317; // Normal ROM and SRAM wait states.
 	initScreen();
 	startClock();
-	print("Link test 1");
+	print("Link test 2");
 
 	// Remove old results so they can't be mistaken for new ones.
 	for(u32 i = g_sramPos; i < 0x8000; i++) SRAM[i] = 0;

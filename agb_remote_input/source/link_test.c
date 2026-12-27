@@ -45,7 +45,7 @@ static alignas(8) u8 g_stacks[2][0x400];
 static LtArm11 g_link;
 static vu32 g_alive[2];
 static vu32 g_stopCore1 = 0;
-static vu32 g_wifi = 0;
+static vu32 g_wifi[LT_WIFI_WORDS];
 
 static void pollThread(void *arg)
 {
@@ -71,8 +71,11 @@ static void pollThread(void *arg)
             const u32 keycnt = REG_LGY_PADCNT;
             if(REG_LGY_PADCNT != keycnt) continue;
 
-            g_link.stats.wifi = g_wifi;
-            g_link.stats.core = index == 0;
+            if(g_link.state <= LT_ST_CMD)
+            {
+                g_link.stats.core = index == 0;
+                for(u32 j = 0; j < LT_WIFI_WORDS; j++) g_link.stats.wifi[j] = g_wifi[j];
+            }
             const u16 val = ~ltArm11Step(&g_link, keycnt, now >> 23) & LT_MASK; // Changes every ~31 ms.
 
             // AgbBg writes both registers once per frame.
@@ -102,8 +105,24 @@ void linkTestFrame(void)
     frame++;
 }
 
-void linkTestSetWifi(bool connected)
+void linkTestSetWifi(const DsrShared *s)
 {
-    g_wifi = connected;
+    if(s == NULL)
+    {
+        g_wifi[LT_WIFI_ERROR] = 0xFFFF;
+        return;
+    }
+
+    g_wifi[LT_WIFI_CONNECTED]  = s->connected;
+    g_wifi[LT_WIFI_RUNS]      += 1;
+    g_wifi[LT_WIFI_TRIES]      = s->numTries;
+    g_wifi[LT_WIFI_STEP]       = s->step;
+    g_wifi[LT_WIFI_BOOT_STEP]  = s->bootStep;
+    g_wifi[LT_WIFI_ERROR]      = s->error;
+    g_wifi[LT_WIFI_ERROR_STEP] = s->errorStep;
+    g_wifi[LT_WIFI_BAD_CMD]    = s->badCmd;
+    g_wifi[LT_WIFI_BAD_STATUS] = s->badStatus;
+    g_wifi[LT_WIFI_CHIP_ID]    = s->chipId;
+    g_wifi[LT_WIFI_REASON]     = s->disconnectReason;
 }
 #endif
