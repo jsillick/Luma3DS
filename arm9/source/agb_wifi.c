@@ -184,6 +184,7 @@ static u32 addGbaCode(FIL *file, const GbwHeader *header, u32 fileSize, Cxi *cxi
     GbwData *data = (GbwData *)(code + fileOffset + fileSize);
     for(u32 i = 0; i < 16; i++) data->random[i] = REG_PRNG;
     readWifiNetworks(data->networks);
+    readWifiCalibration(data->calibration);
     data->firmwareSize = readWifiFirmware(data->firmware, GBW_MAX_FIRMWARE_SIZE);
     u32 usedSize = fileSize + ((sizeof(GbwData) + data->firmwareSize + 3) & ~3);
     u32 newCodeSize = (fileOffset + usedSize + 0x1FF) & ~0x1FF;

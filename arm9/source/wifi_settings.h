@@ -28,7 +28,11 @@
 
 #include "types.h"
 #include "twl_wifi/ds_wifi.h"
+#include "twl_wifi/gba_wifi.h"
 
 // Reads the networks with WPA or WPA2 that are saved on the console, from the flash chip of the Wi-Fi board. The unused ones
 // at the end are empty. Returns their number.
 u32 readWifiNetworks(DswNetwork networks[DSW_MAX_NETWORKS]);
+
+// The start of the same chip. It has the settings for the radio of the DS. Zeros on errors. out must be aligned to 4 bytes.
+void readWifiCalibration(u8 out[GBW_CALIBRATION_SIZE]);

@@ -134,3 +134,11 @@ u32 readWifiNetworks(DswNetwork networks[DSW_MAX_NETWORKS])
     memset(slot, 0, sizeof(slot));
     return num;
 }
+
+void readWifiCalibration(u8 out[GBW_CALIBRATION_SIZE])
+{
+    u16 oldInterface = REG_CFG11_SPI;
+    REG_CFG11_SPI = oldInterface | SPI1_NEW_IF;
+    if(!readFlash(0, (u32 *)out, GBW_CALIBRATION_SIZE)) memset(out, 0, GBW_CALIBRATION_SIZE);
+    REG_CFG11_SPI = oldInterface;
+}
