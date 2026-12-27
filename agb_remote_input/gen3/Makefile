@@ -12,4 +12,4 @@ $(BUILD)/gen3_client.h: source/client.c source/start.s linker.ld $(HEADERS)
 	$(CC) $(CFLAGS) -nostdlib -T linker.ld source/start.s source/client.c -lgcc -o $(BUILD)/gen3_client.elf
 	$(OBJCOPY) -O binary -j .all $(BUILD)/gen3_client.elf $(BUILD)/gen3_client.bin
 	(echo 'static const unsigned char gen3_client_bin[] __attribute__((aligned(4))) = {'; \
-	 od -An -v -tu1 $(BUILD)/gen3_client.bin | sed 's/  */,/g; s/^,//; s/$$/,/'; echo '};') > $@
+	 od -An -v -tu1 $(BUILD)/gen3_client.bin | sed '/^ *$$/d; s/  */,/g; s/^,//; s/$$/,/'; echo '};') > $@
