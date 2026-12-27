@@ -24,78 +24,35 @@
 *         reasonable ways as different from the original version.
 */
 
-#include "agb_remote_input.h"
-#include "fs.h"
+#include "agb_wifi.h"
+#include "twl_wifi/gba_wifi.h"
 #include "memory.h"
-#include "strings.h"
-#include "fmt.h"
 #include "wifi_firmware.h"
 #include "wifi_settings.h"
-#include "../../remote_input/include/remote_input_arm11.h"
-#include "agb_remote_input_bin.h"
-#include "agb_wifi_bin.h"
+#include "fatfs/ff.h"
 
-// See agb_remote_input/ for the code that this adds to AgbBg, and remote_input/ for the Wi-Fi code that it calls.
+// Adds gen4-modern-wifi-gba.bin to AgbBg, see gba_wifi.h for what it needs from us.
 
-#define PAYLOAD_MAGIC    0x52424741 // "AGBR"
+#define GBA_CODE_PATH    "sdmc:/_nds/gen4-modern-wifi-gba.bin"
 #define FAST_MEM_ADDR    0x100000 // AgbBg copies some of its code here on start.
 
 #define REG_PRNG         (*(vu32 *)0x10011000)
 
-typedef struct
+// Opens the file and checks that it's for this version of gba_wifi.h. Returns its size, 0 if it can't be used.
+static u32 openGbaCode(FIL *file, GbwHeader *header)
 {
-    u32 magic;
-    u32 loadAddr;     // In FCRAM. Copies itself from there to AXIWRAM on start.
-    u32 runAddr;
-    u32 runEnd;       // Before we change it: The end of the memory we can use.
-    u32 dataBlock;    // Runtime address.
-    u32 inputHook;    // Same.
-    u32 initHook;     // Same but must be called at the load address.
-    u32 presentHook;  // Runtime address.
-    u32 loadedHook;   // Same.
-    u32 initOriginal; // Filled in by us. Same for everything below.
-    u32 presentOriginal;
-    u32 loadedOriginal;
-    u32 padState;
-    u32 state;
-    u32 events;
-    u32 noticeState;
-    u32 remoteInput;
-} PayloadHeader;
+    if(f_open(file, GBA_CODE_PATH, FA_READ) != FR_OK) return 0;
 
-// Keep in sync with agb_remote_input/include/data_block.h
-typedef struct
-{
-    u32 random[16];
-    u8 wifiCode[];
-} DataBlock;
+    UINT read;
+    const u32 size = f_size(file);
+    if(size > sizeof(*header) && f_read(file, header, sizeof(*header), &read) == FR_OK && read == sizeof(*header) &&
+       header->magic == GBW_MAGIC && size == header->dataAddr - header->runAddr && size % 4 == 0 &&
+       ((header->loadAddr | header->runAddr) & 31) == 0 && header->endAddr > header->dataAddr &&
+       header->endAddr - header->dataAddr >= sizeof(GbwData) + GBW_MAX_FIRMWARE_SIZE && f_lseek(file, 0) == FR_OK)
+        return size;
 
-// In FCRAM, behind what wifi_firmware.c uses.
-#ifndef WIFI_CODE_ADDR
-#define WIFI_CODE_ADDR   ((u8 *)0x22000000)
-#endif
-#define MAX_FIRMWARE_SIZE 0x8000u
-
-// The Wi-Fi code, the networks of the console and the firmware of the Wi-Fi chip. Returns the size, a multiple of 32.
-// Networks or firmware may be missing. The code in AgbBg shows a message then.
-static u32 makeWifiCode(void)
-{
-    u8 *code = WIFI_CODE_ADDR;
-    memcpy(code, agb_wifi_bin, agb_wifi_bin_size);
-    RiHeader *header = (RiHeader *)code;
-    if(header->magic != RI_MAGIC || header->version != RI_VERSION || header->dataOffset < agb_wifi_bin_size) return 0;
-
-    memset(code + agb_wifi_bin_size, 0, header->dataOffset - agb_wifi_bin_size);
-
-    RiData *data = (RiData *)(code + header->dataOffset);
-    readWifiNetworks(data->networks);
-    data->firmwareSize = readWifiFirmware(data->firmware, MAX_FIRMWARE_SIZE);
-
-    u32 size = header->dataOffset + sizeof(RiData) + data->firmwareSize;
-    memset(code + size, 0, 32);
-    size = (size + 31) & ~31;
-    header->size = size;
-    return size;
+    f_close(file);
+    return 0;
 }
 
 // Parameters in the startup code for copying a part of the code to AXIWRAM and clearing the memory behind it.
@@ -139,20 +96,15 @@ static u32 readThumbBl(const u16 *src, u32 from)
     return from + 4 + distance;
 }
 
-u32 addAgbRemoteInput(Cxi *cxi, u8 *code, u32 codeSize, u32 maxSize, bool remoteInput)
+// file must be open. Leaves it open.
+static u32 addGbaCode(FIL *file, const GbwHeader *header, u32 fileSize, Cxi *cxi, u8 *code, u32 codeSize, u32 maxSize, bool remoteInput)
 {
-    const PayloadHeader *header = (const PayloadHeader *)agb_remote_input_bin;
     SystemControlInfo *info = &cxi->exHeader.systemControlInfo;
     u32 baseAddr = info->textCodeSet.address;
-    u32 payloadOffset = header->loadAddr - baseAddr;
-    u32 dataBlockOffset = payloadOffset + header->dataBlock - header->runAddr;
-    u32 wifiSize = makeWifiCode();
-    u32 maxWifiSize = header->runEnd - header->dataBlock - sizeof(DataBlock);
-    if(wifiSize == 0 || wifiSize > maxWifiSize) return 0;
-    u32 newCodeSize = (dataBlockOffset + sizeof(DataBlock) + wifiSize + 0x1FF) & ~0x1FF;
-
-    if(header->magic != PAYLOAD_MAGIC || payloadOffset < codeSize + info->bssSize ||
-       newCodeSize > maxSize - (u32)(code - (u8 *)cxi)) return 0;
+    u32 fileOffset = header->loadAddr - baseAddr;
+    u32 maxCodeSize = maxSize - (u32)(code - (u8 *)cxi);
+    if(fileOffset < codeSize + info->bssSize || fileOffset > maxCodeSize ||
+       maxCodeSize - fileOffset < fileSize + sizeof(GbwData) + GBW_MAX_FIRMWARE_SIZE + 0x200) return 0;
 
     const FastMemParams *fastMem = findFastMemParams(code, codeSize, baseAddr);
     if(fastMem == NULL || header->runAddr < fastMem->bssAddr + fastMem->bssSize) return 0;
@@ -223,32 +175,38 @@ u32 addAgbRemoteInput(Cxi *cxi, u8 *code, u32 codeSize, u32 maxSize, bool remote
     // The function for the input does what the 2 replaced instructions did
     if(!isInBlRange(inputAddr, header->inputHook) || !isInBlRange(initAddr, initHook) ||
        !isInBlRange(presentAddr, header->presentHook) || !isInBlRange(loadedAddr, header->loadedHook)) return 0;
-    u32 initOriginal = readThumbBl((u16 *)initOff, initAddr) | 1;
-    u32 presentOriginal = readThumbBl((u16 *)presentOff, presentAddr) | 1;
-    u32 loadedOriginal = readThumbBl((u16 *)loadedOff, loadedAddr) | 1;
-    writeThumbBl((u16 *)inputOff, inputAddr, header->inputHook);
-    writeThumbBl((u16 *)initOff, initAddr, initHook);
-    writeThumbBl((u16 *)presentOff, presentAddr, header->presentHook);
-    writeThumbBl((u16 *)loadedOff, loadedAddr, header->loadedHook);
 
-    // The kernel loads everything as one block. This includes .bss now because we are behind it.
-    memset(code + codeSize, 0, newCodeSize - codeSize);
-    memcpy(code + payloadOffset, agb_remote_input_bin, agb_remote_input_bin_size);
-    PayloadHeader *newHeader = (PayloadHeader *)(code + payloadOffset);
-    newHeader->runEnd = header->dataBlock + sizeof(DataBlock) + wifiSize;
-    newHeader->initOriginal = initOriginal;
-    newHeader->presentOriginal = presentOriginal;
-    newHeader->loadedOriginal = loadedOriginal;
+    // Nothing else is behind AgbBg yet, so this doesn't matter if it fails
+    UINT read;
+    if(f_read(file, code + fileOffset, fileSize, &read) != FR_OK || read != fileSize) return 0;
+
+    // Networks or firmware may be missing. It shows a message then
+    GbwData *data = (GbwData *)(code + fileOffset + fileSize);
+    for(u32 i = 0; i < 16; i++) data->random[i] = REG_PRNG;
+    readWifiNetworks(data->networks);
+    data->firmwareSize = readWifiFirmware(data->firmware, GBW_MAX_FIRMWARE_SIZE);
+    u32 usedSize = fileSize + ((sizeof(GbwData) + data->firmwareSize + 3) & ~3);
+    u32 newCodeSize = (fileOffset + usedSize + 0x1FF) & ~0x1FF;
+
+    // The kernel loads everything as one block. This includes .bss now because we are behind it
+    memset(code + codeSize, 0, fileOffset - codeSize);
+    memset(data->firmware + data->firmwareSize, 0, newCodeSize - (u32)(data->firmware + data->firmwareSize - code));
+
+    GbwHeader *newHeader = (GbwHeader *)(code + fileOffset);
+    newHeader->endAddr = header->runAddr + usedSize;
+    newHeader->initOriginal = readThumbBl((u16 *)initOff, initAddr) | 1;
+    newHeader->presentOriginal = readThumbBl((u16 *)presentOff, presentAddr) | 1;
+    newHeader->loadedOriginal = readThumbBl((u16 *)loadedOff, loadedAddr) | 1;
     newHeader->padState = padState;
     newHeader->state = state + 6;
     newHeader->events = powerEvent - 0x14; // The one for the HOME button is in front of it.
     newHeader->noticeState = noticeState;
     newHeader->remoteInput = remoteInput ? 1 : 0;
 
-    DataBlock *data = (DataBlock *)(code + dataBlockOffset);
-    memcpy(data->wifiCode, WIFI_CODE_ADDR, wifiSize);
-    memset(WIFI_CODE_ADDR, 0, wifiSize); // Contains the keys of the networks.
-    for(u32 i = 0; i < 16; i++) data->random[i] = REG_PRNG;
+    writeThumbBl((u16 *)inputOff, inputAddr, header->inputHook);
+    writeThumbBl((u16 *)initOff, initAddr, initHook);
+    writeThumbBl((u16 *)presentOff, presentAddr, header->presentHook);
+    writeThumbBl((u16 *)loadedOff, loadedAddr, header->loadedHook);
 
     info->dataCodeSet.size += newCodeSize - codeSize;
     info->dataCodeSet.phyRegionSize = (info->dataCodeSet.size + 0xFFF) >> 12;
@@ -262,4 +220,16 @@ u32 addAgbRemoteInput(Cxi *cxi, u8 *code, u32 codeSize, u32 maxSize, bool remote
     cxi->ncch.contentSize = newCxiSize >> mediaUnitShift;
 
     return newCxiSize;
+}
+
+u32 addAgbWifi(Cxi *cxi, u8 *code, u32 codeSize, u32 maxSize, bool remoteInput)
+{
+    FIL file;
+    GbwHeader header;
+    u32 fileSize = openGbaCode(&file, &header);
+    if(fileSize == 0) return 0;
+
+    u32 newSize = addGbaCode(&file, &header, fileSize, cxi, code, codeSize, maxSize, remoteInput);
+    f_close(&file);
+    return newSize;
 }

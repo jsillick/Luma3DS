@@ -1,9 +1,0 @@
-@ G3ClientHeader, see gen3_patch.h
-.section .header, "ax"
-.global g_header
-g_header:
-	.word 0x43334731
-	.word __size__
-	.word linkMain1
-	.word getMultiplayerId
-	.space 20

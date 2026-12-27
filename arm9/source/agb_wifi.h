@@ -24,47 +24,14 @@
 *         reasonable ways as different from the original version.
 */
 
-#include <string.h>
+#pragma once
+
 #include "types.h"
+#include "3dsheaders.h"
 
-void *memcpy(void *restrict dst, const void *restrict src, size_t size)
-{
-    u8 *dst8 = (u8 *)dst;
-    const u8 *src8 = (const u8 *)src;
-
-    if((((uintptr_t)dst | (uintptr_t)src) & 3) == 0)
-    {
-        for(; size >= 4; size -= 4, dst8 += 4, src8 += 4) *(u32 *)dst8 = *(const u32 *)src8;
-    }
-    while(size-- > 0) *dst8++ = *src8++;
-
-    return dst;
-}
-
-void *memmove(void *dst, const void *src, size_t size)
-{
-    u8 *dst8 = (u8 *)dst;
-    const u8 *src8 = (const u8 *)src;
-
-    if(dst8 < src8) while(size-- > 0) *dst8++ = *src8++;
-    else while(size-- > 0) dst8[size] = src8[size];
-
-    return dst;
-}
-
-void *memset(void *dst, int val, size_t size)
-{
-    u8 *dst8 = (u8 *)dst;
-    while(size-- > 0) *dst8++ = (u8)val;
-
-    return dst;
-}
-
-int memcmp(const void *a, const void *b, size_t size)
-{
-    const u8 *a8 = (const u8 *)a, *b8 = (const u8 *)b;
-    for(size_t i = 0; i < size; i++)
-        if(a8[i] != b8[i]) return a8[i] - b8[i];
-
-    return 0;
-}
+// Adds the Wi-Fi code for GBA games (sd:/_nds/gen4-modern-wifi-gba.bin from https://github.com/jsillick/gen4-modern-wifi)
+// to the decompressed AgbBg and updates the headers. code must point to the .code section inside of cxi.
+// remoteInput: Other devices can press buttons in all games. Otherwise this only connects the link cable of known games.
+// maxSize is the space available for the whole cxi. Returns the new size of the cxi or 0 if AgbBg wasn't changed: without
+// the file, with one for another version of twl_wifi/gba_wifi.h or on errors. Games start normally then.
+u32 addAgbWifi(Cxi *cxi, u8 *code, u32 codeSize, u32 maxSize, bool remoteInput);

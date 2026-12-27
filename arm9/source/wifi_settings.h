@@ -27,8 +27,8 @@
 #pragma once
 
 #include "types.h"
-#include "../../remote_input/include/ds_remote.h"
+#include "twl_wifi/ds_wifi.h"
 
-// Reads the networks with WPA2 (AES) that are saved on the console, from the flash chip of the Wi-Fi board. The unused ones
+// Reads the networks with WPA or WPA2 that are saved on the console, from the flash chip of the Wi-Fi board. The unused ones
 // at the end are empty. Returns their number.
-u32 readWifiNetworks(DsrNetwork networks[DSR_MAX_NETWORKS]);
+u32 readWifiNetworks(DswNetwork networks[DSW_MAX_NETWORKS]);

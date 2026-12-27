@@ -30,7 +30,7 @@
 #include "fs.h"
 #include "exceptions.h"
 #include "patches.h"
-#include "agb_remote_input.h"
+#include "agb_wifi.h"
 #include "twl_wifi.h"
 #include "twl_wifi/ds_wifi_options.h"
 #include "memory.h"
@@ -549,8 +549,8 @@ static void mergeSection0(FirmwareType firmType, u32 firmVersion, bool loadFromS
         if (isStockAgbBg)
         {
             // Games still work without it
-            u32 newSize = addAgbRemoteInput((Cxi *)dst, copyRes.codeDstAddr, copyRes.codeSize, maxModuleSize,
-                                            (agbWifiOptions & DSW_OPT_REMOTE_INPUT) != 0);
+            u32 newSize = addAgbWifi((Cxi *)dst, copyRes.codeDstAddr, copyRes.codeSize, maxModuleSize,
+                                     (agbWifiOptions & DSW_OPT_REMOTE_INPUT) != 0);
             if (newSize != 0) copyRes.cxiSize = newSize;
         }
 
@@ -741,9 +741,6 @@ u32 patchAgbFirm(bool loadFromStorage, bool doUnitinfoPatch)
 
     //0 unless Modern Wi-Fi is on
     u32 wifiOptions = readWifiOptions();
-#ifdef LINK_TEST
-    wifiOptions |= DSW_OPT_MODERN_WIFI;
-#endif
     if(loadFromStorage || wifiOptions != 0)
     {
         mergeSection0(AGB_FIRM, 0, loadFromStorage, wifiOptions);

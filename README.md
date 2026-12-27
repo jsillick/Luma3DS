@@ -98,7 +98,7 @@ Files in the GDB stub are instead triple-licensed as MIT or "GPLv2 or any later 
 
 Modern Wi-Fi for DS games comes from [gen4-modern-wifi](https://github.com/jsillick/gen4-modern-wifi), a separate binary. Luma3DS adds it to DS games when `sd:/_nds/gen4-modern-wifi-3ds.bin` is on the SD card. The headers in `arm9/source/twl_wifi/` are copies from that repository.
 
-Modern Wi-Fi also connects the link cable of Pokémon Ruby, Sapphire, Emerald, FireRed and LeafGreen (English) over your network, for GBA games that are installed on the HOME Menu. Turn it on in Rosalina under "DS and GBA Wi-Fi options" on both consoles, start a game on each, wait for "Wi-Fi link ready" on the bottom screen and then use the Cable Club. Both consoles must be in the same network, which needs WPA2 (AES) and must be saved in System Settings. This doesn't need a file on the SD card. With remote input on, other devices in your network can also control all GBA games. The code is in `agb_remote_input/` and `remote_input/`.
+Modern Wi-Fi also connects the link cable of Pokémon Ruby, Sapphire, Emerald, FireRed and LeafGreen (English) over your network, for GBA games that are installed on the HOME Menu. Turn it on in Rosalina under "DS and GBA Wi-Fi options" on both consoles, start a game on each, wait for "Wi-Fi link ready" on the bottom screen and then use the Cable Club. Both consoles must be in the same network, which needs WPA2 or WPA and must be saved in System Settings. This needs `sd:/_nds/gen4-modern-wifi-gba.bin` from the same repository. Without it GBA games start normally. With remote input on, other devices in your network can also control all GBA games.
 
 ## Credits
 
