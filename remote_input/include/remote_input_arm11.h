@@ -13,10 +13,12 @@
 #include "ds_remote.h"
 
 #define RI_MAGIC    (0x31314952u) // "RI11"
-#define RI_VERSION  (1u)
+#define RI_VERSION  (2u)
 
 // Values for DsrShared.error in addition to the ones of the WiFi code.
 #define RI_ERR_NO_FIRMWARE  (101u)
+
+#define RI_MAX_PEER_PACKET  (512u)
 
 typedef struct
 {
@@ -42,6 +44,10 @@ typedef struct
 	uint32_t ticksPerMs;
 
 	uint32_t random[16];
+
+	// Optional (NULL): Packets for the same program on another console in the network. run() calls these.
+	uint32_t (*peerSend)(void *packet);                      // Fills in up to RI_MAX_PEER_PACKET bytes, returns the size or 0.
+	void (*peerReceive)(const void *packet, uint32_t size);  // The packet is aligned to 4 bytes.
 } RiHost;
 
 typedef struct

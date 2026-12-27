@@ -34,3 +34,9 @@ void TIMER_sleepUs(const u32 us);
 
 u32 PRNG_GetRand0(void);
 u32 PRNG_GetRand1(void);
+
+#ifdef __ARM11__
+// Packets for the same program on another console, see RiHost.
+u32 peerSend(void *const packet);
+void peerReceive(const u8 *const data, const u32 size);
+#endif

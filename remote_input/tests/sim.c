@@ -131,6 +131,7 @@ static void frame(u8 ep, const void *d, u32 s)
 	queue[qTail++ % 512].size = (6 + s + 4 + 127) & ~127u;
 }
 static void event(u16 id, const void *d, u32 s) { u8 b[1900]; memcpy(b, &id, 2); memcpy(b + 2, d, s); frame(1, b, s + 2); }
+static const u8 *peerMac = AP; // Of the sender in udp().
 static void ethFrom(const u8 src[6], const u8 dst[6], u16 type, const void *d, u32 s)
 {
 	u8 b[1900] = {20, 0}; memcpy(b + 2, dst, 6); memcpy(b + 8, src, 6); b[14] = (s + 8)>>8; b[15] = s + 8;
@@ -151,7 +152,7 @@ static void udp(const u8 src[4], const u8 dst[4], const u8 dstMac[6], u16 sp, u1
 	u8 *const u = p + 20; u[0] = sp>>8; u[1] = sp; u[2] = dp>>8; u[3] = dp; u[4] = (8 + s)>>8; u[5] = 8 + s; memcpy(u + 8, d, s);
 	u32 ps = 17 + 8 + s; for(int i = 0; i < 8; i += 2) ps += p[12 + i]<<8 | p[13 + i];
 	const u16 k = ipSum(u, 8 + s, ps) ^ badSum; u[6] = k>>8; u[7] = k;
-	ethFrom(AP, dstMac, 0x800, p, 28 + s);
+	ethFrom(peerMac, dstMac, 0x800, p, 28 + s);
 }
 static void dhcp(const u8 *req, u8 type)
 {
@@ -162,6 +163,13 @@ static void dhcp(const u8 *req, u8 type)
 }
 static u32 disconnects, boots, discovers[2], gameFrames, gameBytes;
 static bool arpAnswers; static u32 questions;
+#ifdef __ARM11__
+// The same program on another console, see netSendPeer().
+static const u8 PEER_MAC[6] = {2, 0, 0, 0, 0, 77}, PEER_IP[4] = {192, 168, 1, 78};
+static u32 peerWant = 0, peerGot = 0, peerBroadcasts = 0, peerDirect = 0; static u8 peerData[64]; static u32 peerSize = 0;
+u32 peerSend(void *const packet) { if(peerWant == 0) return 0; peerWant--; memcpy(packet, "hello", 5); return 5; }
+void peerReceive(const u8 *const data, const u32 size) { peerGot++; peerSize = size; memcpy(peerData, data, size < 64 ? size : 64); }
+#endif
 static void fromHost(const u8 *f)
 {
 	const u8 ep = f[0], *const d = f + 6; const u32 s = f[2] | f[3]<<8; u16 id; memcpy(&id, d, 2);
@@ -244,6 +252,15 @@ static void fromHost(const u8 *f)
 		if(!dhcpSilent) dhcp(p + 28, t == 1 ? 2 : 5);
 	}
 	else if(type == 0x800 && p[9] == 17 && p[22] == 0x13 && p[23] == 0x57) { if(memcmp(p + 28, "DSRS", 4) != 0) FAIL("debug"); } // gameNetDebugTick()
+#ifdef __ARM11__
+	else if(type == 0x800 && p[9] == 17 && p[22] == 4952>>8 && p[23] == (4952 & 0xFF))
+	{
+		static const u8 all[4] = {255, 255, 255, 255};
+		if(p[20] != p[22] || p[21] != p[23] || memcmp(p + 12, OURS, 4) != 0 || memcmp(p + 28, "hello", 5) != 0 || p[25] != 13 || ipSum(p, 20, 0) != 0) FAIL("peer packet");
+		if(memcmp(p + 16, all, 4) == 0) { if(memcmp(d + 2, "\xFF\xFF\xFF\xFF\xFF\xFF", 6) != 0) FAIL("peer broadcast"); peerBroadcasts++; }
+		else { if(memcmp(p + 16, PEER_IP, 4) != 0 || memcmp(d + 2, PEER_MAC, 6) != 0) FAIL("peer address"); peerDirect++; }
+	}
+#endif
 	else if(type == 0x800 && p[9] == 6) { gameFrames++; gameBytes += (d[14]<<8 | d[15]) - 8; } // TCP of the game.
 	else if(type == 0x806)
 	{
@@ -459,6 +476,26 @@ int main(int argc, char **argv)
 #endif
 #ifdef __ARM11__
 	setFirmware();
+#ifdef __ARM11__
+	if(strcmp(mode, "peer") == 0)
+	{
+		static const u8 all[4] = {255, 255, 255, 255}, allMac[6] = {255, 255, 255, 255, 255, 255};
+		connectOk(); step(1);
+		peerWant = 2; step(3); CHECK(peerBroadcasts == 2 && peerDirect == 0);
+		udp(OURS, all, allMac, 4952, 4952, "own", 3, false); step(1); CHECK(peerGot == 0); // Comes back from the AP.
+		peerMac = PEER_MAC;
+		udp(PEER_IP, all, allMac, 4952, 4952, "abc", 3, false); step(1);
+		CHECK(peerGot == 1 && peerSize == 3 && memcmp(peerData, "abc", 3) == 0);
+		peerWant = 2; step(3); CHECK(peerBroadcasts == 2 && peerDirect == 2);
+		udp(PEER_IP, OURS, MAC, 4952, 4952, "defg", 4, false); step(1); CHECK(peerGot == 2 && peerSize == 4);
+		udp(PEER_IP, OURS, MAC, 4952, 4952, "bad", 3, true); step(1); CHECK(peerGot == 2);
+		peerMac = AP;
+		input(0xFFE, 0x2000000, 0x800800, false); step(1); CHECK(inputRedirectionGetPressed() == 1); // Still works.
+		CHECK(peerGot == 2);
+		step(200); peerWant = 1; step(2); CHECK(peerBroadcasts == 3 && peerDirect == 2); // Forgotten.
+		printf("OK\n"); return 0;
+	}
+#endif
 #endif
 	selected = false; connectOk();          // Chip not selected yet.
 #ifndef __ARM11__

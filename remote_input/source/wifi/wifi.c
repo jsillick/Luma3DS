@@ -29,6 +29,9 @@
 #include "wifi/wpa.h"
 #include "wifi/wpa_crypto.h"
 #include "platform.h"
+#ifdef __ARM11__
+#include "remote_input_arm11.h"
+#endif
 
 
 #define ETH_TYPE_EAPOL  (0x888Eu)
@@ -273,6 +276,9 @@ static void netSend(const u8 dst[6], const u16 type, const void *const data, con
 static void netUdp(const u16 port, const u8 *const data, const u32 size)
 {
 	if(port == INPUT_REDIRECTION_PORT) inputRedirectionHandle(data, size);
+#ifdef __ARM11__
+	if(port == NET_PEER_PORT) peerReceive(data, size);
+#endif
 }
 
 u32 wifiStartNetwork(void)
@@ -379,7 +385,15 @@ u32 wifiUpdate(const u32 ms)
 		netTick(ms);
 		inputRedirectionTick(ms);
 		res = g_sendError;
-#ifndef __ARM11__
+#ifdef __ARM11__
+		if(res == 0 && netGetIp() != NULL)
+		{
+			static u32 packet[RI_MAX_PEER_PACKET / 4];
+			const u32 size = peerSend(packet);
+			if(size != 0) netSendPeer(packet, size);
+			res = g_sendError;
+		}
+#else
 		if(res == 0 && netGetIp() != NULL) res = gameNetSend();
 		if(res == 0) gameNetDebugTick(ms);
 #endif

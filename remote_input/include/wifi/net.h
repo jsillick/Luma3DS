@@ -62,6 +62,11 @@ bool netIsLost(void);
 const u8* netGetIp(void);
 u32 netGetState(void); // Debugging.
 
+// For talking to the same program on another console. netUdp also gets broadcasts for this port. netSendPeer() sends a
+// broadcast until the first packet has arrived there, and only to the console that has sent it after that.
+#define NET_PEER_PORT  (4952u)
+void netSendPeer(const void *const data, const u32 size);
+
 // Sends a UDP broadcast from our address (debugging). Does nothing without an address or if it's too big.
 void netBroadcastUdp(const u16 port, const void *const data, const u32 size);
 

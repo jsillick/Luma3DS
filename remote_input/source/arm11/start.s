@@ -5,7 +5,7 @@
     .section .header, "a"
 header:
     .word 0x31314952
-    .word 1
+    .word 2
     .word __mem_end__ - header  @ The script for adding the data changes this.
     .word _start - header
     .word __mem_end__ - header

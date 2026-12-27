@@ -168,6 +168,19 @@ static void coMain(void)
 	stop();
 }
 
+u32 peerSend(void *const packet)
+{
+	return (g_host.peerSend != NULL ? g_host.peerSend(packet) : 0);
+}
+
+void peerReceive(const u8 *const data, const u32 size)
+{
+	static u32 packet[RI_MAX_PEER_PACKET / 4]; // The received one may not be aligned.
+	if(g_host.peerReceive == NULL || size > sizeof(packet)) return;
+	memcpy(packet, data, size);
+	g_host.peerReceive(packet, size);
+}
+
 static void run(uint32_t budgetUs)
 {
 	g_startTicks = g_host.getTicks();
