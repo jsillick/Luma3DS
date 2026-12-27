@@ -36,7 +36,7 @@
 void linkFrame(void (*thread)(void *), void *stackTop);
 
 // Only for the thread. The first one returns when the game has started, so Wi-Fi doesn't slow that down.
-void linkThreadStart(void);
+void linkThreadStart(void *arg); // The argument of the thread.
 void linkPoll(void);      // Returns after a short time.
 void linkWait(s64 ns);
 

@@ -119,9 +119,7 @@ static void showFailed(u32 error)
 
 static void threadMain(void *arg)
 {
-    (void)arg;
-
-    linkThreadStart();
+    linkThreadStart(arg);
 #ifdef LINK_TEST
     linkTestSetStage(LT_STAGE_START);
 #endif

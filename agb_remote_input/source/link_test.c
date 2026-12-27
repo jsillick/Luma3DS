@@ -100,9 +100,9 @@ void linkTestSetStage(u32 stage)
     g_wifi[LT_WIFI_STAGE] = stage;
 }
 
-void linkThreadStart(void)
+void linkThreadStart(void *arg)
 {
-    if(g_giveUp != 0 && g_core1) svcExitThread();
+    if(g_giveUp != 0 && arg != NULL) svcExitThread(); // Too late, the other one has replaced us.
     g_alive = 1;
     linkTestSetStage(LT_STAGE_RUNNING);
     while(g_frame < WIFI_FRAME) linkWait(1000000ll);
@@ -114,7 +114,7 @@ void linkFrame(void (*thread)(void *), void *stackTop)
     if(g_frame == 0)
     {
         g_core1 = true;
-        const s32 res = svcCreateThread(&handle, thread, NULL, stackTop, THREAD_PRIORITY, 1);
+        const s32 res = svcCreateThread(&handle, thread, (void *)1, stackTop, THREAD_PRIORITY, 1);
         g_wifi[LT_WIFI_THREAD] = (u32)res;
         if(res < 0) g_giveUp = 1;
     }

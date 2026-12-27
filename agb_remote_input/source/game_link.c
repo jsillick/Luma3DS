@@ -125,9 +125,9 @@ void linkWait(s64 ns)
     } while((u32)svcGetSystemTick() - start < ticks);
 }
 
-void linkThreadStart(void)
+void linkThreadStart(void *arg)
 {
-    if(g_giveUp != 0 && g_core1) svcExitThread();
+    if(g_giveUp != 0 && arg != NULL) svcExitThread(); // Too late, the other one has replaced us.
     g_alive = 1;
     while(g_frame < WIFI_FRAME) linkWait(1000000ll);
 }
@@ -140,7 +140,7 @@ void linkFrame(void (*thread)(void *), void *stackTop)
     if(g_frame == 0)
     {
         g_core1 = true;
-        if(svcCreateThread(&handle, thread, NULL, stackTop, THREAD_PRIORITY, 1) < 0) g_giveUp = 1;
+        if(svcCreateThread(&handle, thread, (void *)1, stackTop, THREAD_PRIORITY, 1) < 0) g_giveUp = 1;
     }
     else if(g_alive == 0 && (g_giveUp != 0 || g_frame == CORE1_FRAMES))
     {
