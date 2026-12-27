@@ -32,7 +32,7 @@
 
 typedef struct
 {
-    char code[4];
+    char code[5];
     uint8_t revision;
     uint32_t linkMain1, linkVSync, getMultiplayerId; // Offsets in the ROM.
     G3Vars vars;
