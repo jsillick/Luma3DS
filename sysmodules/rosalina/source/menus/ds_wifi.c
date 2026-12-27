@@ -33,7 +33,7 @@
 
 #define COLOR_GRAY RGB565(0x0F, 0x1F, 0x0F)
 
-static const char *const optionNames[DSW_OPT_COUNT] = {"Modern Wi-Fi", "Local wireless tunneling", "Remote input"};
+static const char *const optionNames[DSW_OPT_COUNT] = {"Modern Wi-Fi", "Remote input"};
 
 static FS_Path optionsPath(void)
 {
@@ -98,7 +98,7 @@ void RosalinaMenu_DsWifiOptions(void)
             posY += SPACING_Y;
         }
         posY += SPACING_Y;
-        posY = Draw_DrawString(10, posY, COLOR_WHITE, "Tunneling needs Modern Wi-Fi.\nRemote input needs both.\n"
+        posY = Draw_DrawString(10, posY, COLOR_WHITE, "Remote input needs Modern Wi-Fi.\n"
                                                       "Changes apply to the next DS game.\n\nA: change, B: save and go back");
         if(R_FAILED(saveRes))
             Draw_DrawFormattedString(10, posY + 2 * SPACING_Y, COLOR_RED, "Couldn't save to the SD card (0x%08lx).", saveRes);
