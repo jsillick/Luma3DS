@@ -34,7 +34,6 @@
 #include "fmt.h"
 #include "utils.h" // for makeArmBranch
 #include "minisoc.h"
-#include "sock_util.h"
 #include "ifile.h"
 #include "pmdbgext.h"
 #include "plugin.h"
@@ -205,74 +204,18 @@ void MiscellaneousMenu_ChangeMenuCombo(void)
     while(!(waitInput() & KEY_B) && !menuShouldExit);
 }
 
-// It was running before a GBA or DS(i) game and must be started again. Only used by the menu thread after init.
-static bool inputRedirectionResumePending = false;
-
-void MiscellaneousMenu_LoadInputRedirectionState(void)
-{
-    inputRedirectionResumePending = (lumaMcuConfig.flags & MCUCFG_FLAG_INPUT_REDIRECTION) != 0;
-    if(inputRedirectionResumePending)
-        miscellaneousMenu.items[2].title = "Stop InputRedirection";
-}
-
-static bool canResumeInputRedirection(void)
-{
-    if(!isServiceUsable("soc:U") || !isServiceUsable("ndm:u") || !isServiceUsable("ac:u") || (isN3DS && !isServiceUsable("ir:rst")))
-        return false;
-
-    u32 wifiStatus = 0, status = 0;
-    if(R_FAILED(acInit()))
-        return false;
-    bool connected = R_SUCCEEDED(ACU_GetWifiStatus(&wifiStatus)) && wifiStatus != 0 &&
-                     R_SUCCEEDED(ACU_GetStatus(&status)) && status != 1;
-    acExit();
-
-    if(!connected || R_FAILED(miniSocInit()))
-        return false;
-
-    // The socket is bound to this address, so we need the real one
-    u32 ip = (u32)socGethostid();
-    miniSocExit();
-    return ip != 0 && ip != 0xFFFFFFFF && (ip & 0xFF) != 127;
-}
-
-// Called regularly by the menu thread while the menu is closed
-void MiscellaneousMenu_ResumeInputRedirection(void)
-{
-    static u64 nextTry = 0;
-    static u32 triesLeft = 5;
-
-    if(!inputRedirectionResumePending || osGetTime() < nextTry)
-        return;
-
-    nextTry = osGetTime() + 2000;
-    if(!canResumeInputRedirection() || preTerminationRequested)
-        return;
-
-    if(InputRedirection_Enable() == 0)
-        inputRedirectionResumePending = false;
-    else if(--triesLeft == 0)
-    {
-        inputRedirectionResumePending = false;
-        miscellaneousMenu.items[2].title = "Start InputRedirection";
-        LumaConfig_SetMcuConfigFlags(MCUCFG_FLAG_INPUT_REDIRECTION, 0);
-    }
-}
-
 void MiscellaneousMenu_InputRedirection(void)
 {
     bool done = false;
 
     Result res;
     char buf[65];
-    bool wasEnabled = inputRedirectionEnabled || inputRedirectionResumePending;
+    bool wasEnabled = inputRedirectionEnabled;
     bool cantStart = false;
 
     if(wasEnabled)
     {
-        inputRedirectionResumePending = false;
         res = InputRedirection_Disable(5 * 1000 * 1000 * 1000LL);
-        LumaConfig_SetMcuConfigFlags(MCUCFG_FLAG_INPUT_REDIRECTION, 0);
         if(res != 0)
             sprintf(buf, "Failed to stop InputRedirection (0x%08lx).", (u32)res);
         else
@@ -313,25 +256,37 @@ void MiscellaneousMenu_InputRedirection(void)
             Draw_DrawString(10, 30, COLOR_WHITE, "Starting InputRedirection...");
             if(!done)
             {
-                res = InputRedirection_Enable();
+                res = InputRedirection_DoOrUndoPatches();
+                if(R_SUCCEEDED(res))
+                {
+                    res = svcCreateEvent(&inputRedirectionThreadStartedEvent, RESET_STICKY);
+                    if(R_SUCCEEDED(res))
+                    {
+                        inputRedirectionCreateThread();
+                        res = svcWaitSynchronization(inputRedirectionThreadStartedEvent, 10 * 1000 * 1000 * 1000LL);
+                        if(res == 0)
+                            res = (Result)inputRedirectionStartResult;
+
+                        if(res != 0)
+                        {
+                            svcCloseHandle(inputRedirectionThreadStartedEvent);
+                            InputRedirection_DoOrUndoPatches();
+                            inputRedirectionEnabled = false;
+                        }
+                        inputRedirectionStartResult = 0;
+                    }
+                }
 
                 if(res != 0)
                     sprintf(buf, "Starting InputRedirection... failed (0x%08lx).", (u32)res);
                 else
-                {
                     miscellaneousMenu.items[2].title = "Stop InputRedirection";
-
-                    // Tell arm9 to also enable it in GBA and DS games. Not cleared when Rosalina stops it because of a firmlaunch.
-                    LumaConfig_SetMcuConfigFlags(MCUCFG_FLAG_INPUT_REDIRECTION, MCUCFG_FLAG_INPUT_REDIRECTION);
-                }
 
                 done = true;
             }
 
             if(res == 0)
-                Draw_DrawString(10, 30, COLOR_WHITE, "Starting InputRedirection... OK.\n\n"
-                                "It will also work in GBA games and DS cartridges\n"
-                                "launched while it is running.");
+                Draw_DrawString(10, 30, COLOR_WHITE, "Starting InputRedirection... OK.");
             else
                 Draw_DrawString(10, 30, COLOR_WHITE, buf);
         }

@@ -26,9 +26,6 @@
 
 #pragma once
 
-#include "types.h"
-
-// Adds our program for DS games (remote_input/) to the DS launcher inside of the decompressed TwlBg. The game starts normally
-// if the launcher is another version or if the firmware of the Wi-Fi chip can't be read.
-// enabled: InputRedirection was running in Rosalina when the game was launched. Otherwise nothing is added.
-void addTwlRemoteInput(u8 *code, u32 codeSize, bool enabled);
+// The Wi-Fi options for DS games (Modern Wi-Fi, remote input) in sd:/_nds/wifi_options.ini, which
+// TWiLight Menu++ shares. Luma3DS reads them when it starts DS mode (arm9/source/twl_wifi.c).
+void RosalinaMenu_DsWifiOptions(void);

@@ -31,7 +31,8 @@
 #include "exceptions.h"
 #include "patches.h"
 #include "agb_remote_input.h"
-#include "twl_remote_input.h"
+#include "twl_wifi.h"
+#include "twl_wifi/ds_wifi_options.h"
 #include "memory.h"
 #include "cache.h"
 #include "emunand.h"
@@ -451,7 +452,7 @@ static CopyKipResult copyKip(u8 *dst, const u8 *src, u32 maxSize, bool decompres
 
     return res;
 }
-static void mergeSection0(FirmwareType firmType, u32 firmVersion, bool loadFromStorage, bool agbRemoteInput)
+static void mergeSection0(FirmwareType firmType, u32 firmVersion, bool loadFromStorage, u32 agbWifiOptions)
 {
     u32 srcModuleSize,
         nbModules = 0;
@@ -535,21 +536,21 @@ static void mergeSection0(FirmwareType firmType, u32 firmVersion, bool loadFromS
         bool isStockTwlBg = firmType == TWL_FIRM && strcmp(moduleList[i].name, "TwlBg") == 0;
 
         // Same for AgbBg, but only if we have something to add
-        bool isStockAgbBg = agbRemoteInput && strcmp(moduleList[i].name, "AgbBg") == 0;
+        bool isStockAgbBg = agbWifiOptions != 0 && strcmp(moduleList[i].name, "AgbBg") == 0;
 
         CopyKipResult copyRes = copyKip(dst, moduleList[i].src, maxModuleSize, isStockTwlBg || isStockAgbBg);
 
         if (isStockTwlBg)
         {
             patchTwlBg(copyRes.codeDstAddr, copyRes.codeSize);
-            addTwlRemoteInput(copyRes.codeDstAddr, copyRes.codeSize,
-                              (configData.mcuConfigFlags & MCUCFG_FLAG_INPUT_REDIRECTION) != 0);
+            addTwlWifi(copyRes.codeDstAddr, copyRes.codeSize);
         }
 
         if (isStockAgbBg)
         {
             // Games still work without it
-            u32 newSize = addAgbRemoteInput((Cxi *)dst, copyRes.codeDstAddr, copyRes.codeSize, maxModuleSize);
+            u32 newSize = addAgbRemoteInput((Cxi *)dst, copyRes.codeDstAddr, copyRes.codeSize, maxModuleSize,
+                                            (agbWifiOptions & DSW_OPT_REMOTE_INPUT) != 0);
             if (newSize != 0) copyRes.cxiSize = newSize;
         }
 
@@ -653,7 +654,7 @@ u32 patchNativeFirm(u32 firmVersion, FirmwareSource nandType, bool loadFromStora
 
     ret += patchP9AccessChecks(process9Offset, process9Size);
 
-    mergeSection0(NATIVE_FIRM, firmVersion, loadFromStorage, false);
+    mergeSection0(NATIVE_FIRM, firmVersion, loadFromStorage, 0);
     firm->section[0].size = 0;
 
     return ret;
@@ -701,7 +702,7 @@ u32 patchTwlFirm(u32 firmVersion, bool loadFromStorage, bool doUnitinfoPatch)
     ret += patchLgyK11(section1, section1Size, section2, section2Size);
 
     // Also patch TwlBg here
-    mergeSection0(TWL_FIRM, 0, loadFromStorage, false);
+    mergeSection0(TWL_FIRM, 0, loadFromStorage, 0);
     firm->section[0].size = 0;
 
     return ret;
@@ -738,14 +739,14 @@ u32 patchAgbFirm(bool loadFromStorage, bool doUnitinfoPatch)
     //Apply UNITINFO patch
     if(doUnitinfoPatch) ret += patchUnitInfoValueSet(arm9Section, kernel9Size);
 
-    //Only if it was running in Rosalina when the game was launched
-    bool agbRemoteInput = (configData.mcuConfigFlags & MCUCFG_FLAG_INPUT_REDIRECTION) != 0;
-#if defined(LINK_TEST) || defined(GBA_WIFI_ALWAYS)
-    agbRemoteInput = true;
+    //0 unless Modern Wi-Fi is on
+    u32 wifiOptions = readWifiOptions();
+#ifdef LINK_TEST
+    wifiOptions |= DSW_OPT_MODERN_WIFI;
 #endif
-    if(loadFromStorage || agbRemoteInput)
+    if(loadFromStorage || wifiOptions != 0)
     {
-        mergeSection0(AGB_FIRM, 0, loadFromStorage, agbRemoteInput);
+        mergeSection0(AGB_FIRM, 0, loadFromStorage, wifiOptions);
         firm->section[0].size = 0;
     }
 
@@ -801,7 +802,7 @@ u32 patch1x2xNativeAndSafeFirm(void)
         ret += patchKernel9Panic(arm9Section, kernel9Size);
         ret += patchP9AccessChecks(process9Offset, process9Size);
 
-        mergeSection0(NATIVE_FIRM, 0x45, false, false); // may change in the future
+        mergeSection0(NATIVE_FIRM, 0x45, false, 0); // may change in the future
         firm->section[0].size = 0;
     }
 

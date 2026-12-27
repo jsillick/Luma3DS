@@ -64,6 +64,7 @@ static vu8 remoteHome = 0;
 static vu8 remotePower = 0;
 
 extern const vu32 g_runEnd; // Filled in by Luma. See start.s
+extern const vu32 g_remoteInput;
 
 static u32 getTicks(void)
 {
@@ -148,11 +149,14 @@ static void threadMain(void *arg)
 #endif
 
         // It turns WiFi off, releases all buttons and tries again on errors.
-        remotePressed = s->pressed & 0x3FFu;
-        if(s->home != home) remoteHome = 1;
-        if(s->power != power) remotePower = 1;
-        home  = s->home;
-        power = s->power;
+        if(g_remoteInput != 0)
+        {
+            remotePressed = s->pressed & 0x3FFu;
+            if(s->home != home) remoteHome = 1;
+            if(s->power != power) remotePower = 1;
+            home  = s->home;
+            power = s->power;
+        }
 
         const bool wasConnected = connected;
         connected = s->connected != 0;
@@ -177,7 +181,8 @@ static void threadMain(void *arg)
 // Returns the pressed buttons for the GBA.
 u32 agbInputGetPressed(void)
 {
-    linkFrame(threadMain, threadStack + sizeof(threadStack));
+    // Other games don't need Wi-Fi without remote input.
+    if(g_remoteInput != 0 || linkIsPatched()) linkFrame(threadMain, threadStack + sizeof(threadStack));
 
     static u32 lastPressed = 0, blocked = 0;
     if(remoteHome != 0)

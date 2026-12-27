@@ -25,13 +25,7 @@
 */
 
 #include "wifi_settings.h"
-#include "fs.h"
 #include "memory.h"
-
-// Written by Rosalina when input redirection gets started: The address of the console, 4 bytes. In the folder of Luma.
-#define IP_FILE_PATH     "input_redirection_ip.bin"
-// In front of the address that the program asks the router for, see remote_input/include/wifi/net.h
-#define IP_MAGIC         "DSRWANTEDIP4"
 
 #define REG_CFG11_SPI    (*(vu16 *)0x101401C0)
 #define SPI1_NEW_IF      (1u << 0)
@@ -139,13 +133,4 @@ u32 readWifiNetworks(DsrNetwork networks[DSR_MAX_NETWORKS])
     REG_CFG11_SPI = oldInterface;
     memset(slot, 0, sizeof(slot));
     return num;
-}
-
-void setWantedIp(u8 *program, u32 size)
-{
-    u8 ip[4];
-    if(fileRead(ip, IP_FILE_PATH, sizeof(ip)) != sizeof(ip)) return;
-
-    u8 *pos = memsearch(program, IP_MAGIC, size, sizeof(IP_MAGIC) - 1);
-    if(pos != NULL) memcpy(pos + sizeof(IP_MAGIC) - 1, ip, sizeof(ip));
 }

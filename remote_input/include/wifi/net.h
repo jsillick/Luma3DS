@@ -37,7 +37,7 @@ typedef void (*NetSendFunc)(const u8 dst[6], const u16 type, const void *const d
 typedef void (*NetUdpFunc)(const u16 port, const u8 *const data, const u32 size);
 
 
-// Changed by Luma in the finished binary, see arm9/source/twl_remote_input.c
+// Can be changed in the finished binary.
 typedef struct
 {
 	char magic[12]; // "DSRWANTEDIP4"

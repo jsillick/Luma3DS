@@ -60,20 +60,7 @@ static const Reg<BLKLEN> regBlklen{};
 static const Reg<FIFO> regFifo{};
 static const Reg<STAT> regStat{};
 
-u8 *memsearch(u8 *startPos, const void *pattern, u32 size, u32 patternSize)
-{
-	return (u8*)memmem(startPos, size, pattern, patternSize);
-}
-
 #include "settings.inc" // wifi_settings.c with these registers.
-
-u32 fileRead(void *dest, const char *path, u32 maxSize)
-{
-	assert(strcmp(path, "input_redirection_ip.bin") == 0);
-	if(ipFileSize > maxSize) return 0;
-	memcpy(dest, ipFile, ipFileSize);
-	return ipFileSize;
-}
 
 static uint8_t* setSlot(const uint32_t num, const char *const ssid, const uint8_t key, const uint8_t type)
 {
@@ -144,21 +131,6 @@ int main(void)
 	assert(get() == 0);
 	spi.dead = true; // Doesn't hang.
 	assert(get() == 0);
-
-	// The address.
-	uint8_t program[] = "codeDSRWANTEDIP4\0\0\0\0code";
-	setWantedIp(program, sizeof(program));
-	assert(memcmp(program, "codeDSRWANTEDIP4\0\0\0\0code", sizeof(program)) == 0);
-	memcpy(ipFile, "\xC0\xA8\x01\x32", 4);
-	ipFileSize = 5;
-	setWantedIp(program, sizeof(program));
-	assert(program[16] == 0);
-	ipFileSize = 4;
-	setWantedIp(program, sizeof(program));
-	assert(memcmp(program, "codeDSRWANTEDIP4\xC0\xA8\x01\x32" "code", sizeof(program)) == 0);
-	uint8_t other[] = "something else";
-	setWantedIp(other, sizeof(other));
-	assert(strcmp((char*)other, "something else") == 0);
 
 	puts("Settings OK");
 	return 0;

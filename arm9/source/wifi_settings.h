@@ -32,7 +32,3 @@
 // Reads the networks with WPA2 (AES) that are saved on the console, from the flash chip of the Wi-Fi board. The unused ones
 // at the end are empty. Returns their number.
 u32 readWifiNetworks(DsrNetwork networks[DSR_MAX_NETWORKS]);
-
-// Puts the address of the console into one of the programs in remote_input/. The router should give games the same one as the
-// system. Without the file from Rosalina it chooses one.
-void setWantedIp(u8 *program, u32 size);

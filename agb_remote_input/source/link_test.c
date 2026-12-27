@@ -165,6 +165,6 @@ void linkPatchGame(void) {}
 
 bool linkIsPatched(void)
 {
-    return false;
+    return true; // Always starts the thread.
 }
 #endif

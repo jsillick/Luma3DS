@@ -60,6 +60,7 @@ typedef struct
     u32 state;
     u32 events;
     u32 noticeState;
+    u32 remoteInput;
 } PayloadHeader;
 
 // Keep in sync with agb_remote_input/include/data_block.h
@@ -85,7 +86,6 @@ static u32 makeWifiCode(void)
     if(header->magic != RI_MAGIC || header->version != RI_VERSION || header->dataOffset < agb_wifi_bin_size) return 0;
 
     memset(code + agb_wifi_bin_size, 0, header->dataOffset - agb_wifi_bin_size);
-    setWantedIp(code, agb_wifi_bin_size);
 
     RiData *data = (RiData *)(code + header->dataOffset);
     readWifiNetworks(data->networks);
@@ -139,7 +139,7 @@ static u32 readThumbBl(const u16 *src, u32 from)
     return from + 4 + distance;
 }
 
-u32 addAgbRemoteInput(Cxi *cxi, u8 *code, u32 codeSize, u32 maxSize)
+u32 addAgbRemoteInput(Cxi *cxi, u8 *code, u32 codeSize, u32 maxSize, bool remoteInput)
 {
     const PayloadHeader *header = (const PayloadHeader *)agb_remote_input_bin;
     SystemControlInfo *info = &cxi->exHeader.systemControlInfo;
@@ -243,6 +243,7 @@ u32 addAgbRemoteInput(Cxi *cxi, u8 *code, u32 codeSize, u32 maxSize)
     newHeader->state = state + 6;
     newHeader->events = powerEvent - 0x14; // The one for the HOME button is in front of it.
     newHeader->noticeState = noticeState;
+    newHeader->remoteInput = remoteInput ? 1 : 0;
 
     DataBlock *data = (DataBlock *)(code + dataBlockOffset);
     memcpy(data->wifiCode, WIFI_CODE_ADDR, wifiSize);

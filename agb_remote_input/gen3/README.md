@@ -1,7 +1,7 @@
 # Link cable of the Pokemon games over the network
 
-For Ruby, Sapphire, Emerald, FireRed and LeafGreen (English). Works together with remote input: Whenever that runs in one of these games, the link cable goes over the local network to
-another console with the same build. Build with `make GBA_WIFI_ALWAYS=1` to always turn it on.
+For Ruby, Sapphire, Emerald, FireRed and LeafGreen (English). Works together with remote input: When
+Modern Wi-Fi is on, the link cable goes over the local network to another console with the same build.
 
 `../source/gen3_patch.c` changes the game after AgbBg has loaded it, `../source/game_link.c` answers it while it runs and
 `../source/gen3_tunnel.c` connects both consoles. `remote_input` sends the packets.

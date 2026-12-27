@@ -30,5 +30,6 @@
 #include "3dsheaders.h"
 
 // Adds our code to the decompressed AgbBg and updates the headers. code must point to the .code section inside of cxi.
+// remoteInput: Other devices can press buttons in all games. Otherwise this only connects the link cable of known games.
 // maxSize is the space available for the whole cxi. Returns the new size of the cxi or 0 on errors (nothing is changed).
-u32 addAgbRemoteInput(Cxi *cxi, u8 *code, u32 codeSize, u32 maxSize);
+u32 addAgbRemoteInput(Cxi *cxi, u8 *code, u32 codeSize, u32 maxSize, bool remoteInput);

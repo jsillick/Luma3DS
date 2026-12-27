@@ -49,6 +49,9 @@ loadedOriginal:
 .global g_agbBg
 g_agbBg:
     .word 0, 0, 0, 0        @ Filled in by Luma: Addresses of AgbBg's variables. See agb_bg.h
+.global g_remoteInput
+g_remoteInput:
+    .word 0                 @ Filled in by Luma: Whether other devices can press buttons.
 
 @ Called once on start instead of initOriginal. This is after AgbBg did its own copy to AXIWRAM and before the GBA is
 @ started. Runs at the load address so it can only use absolute addresses from the literal pool.

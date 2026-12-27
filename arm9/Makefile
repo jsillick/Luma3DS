@@ -67,10 +67,6 @@ FALSEPOSITIVES := -Wno-array-bounds -Wno-stringop-overflow -Wno-stringop-overrea
 ifeq ($(strip $(LINK_TEST)),1)
 	DEFINES += -DLINK_TEST
 endif
-# For tests: Wi-Fi in all GBA games without turning on remote input before
-ifeq ($(strip $(GBA_WIFI_ALWAYS)),1)
-	DEFINES += -DGBA_WIFI_ALWAYS
-endif
 
 CFLAGS	:=	-g -std=gnu11 -Wall -Wextra -Werror -O2 -mword-relocations \
 			-fomit-frame-pointer -ffunction-sections -fdata-sections \
