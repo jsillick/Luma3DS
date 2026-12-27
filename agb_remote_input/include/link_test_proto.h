@@ -57,7 +57,19 @@ enum
 	LT_WIFI_BAD_STATUS,
 	LT_WIFI_CHIP_ID,
 	LT_WIFI_REASON,     // For the last disconnect.
+	LT_WIFI_THREAD,     // Results of the system calls.
+	LT_WIFI_AFFINITY,
+	LT_WIFI_STAGE,      // LT_STAGE_...
 	LT_WIFI_WORDS
+};
+
+enum
+{
+	LT_STAGE_NONE = 0,
+	LT_STAGE_RUNNING,   // Our thread is there.
+	LT_STAGE_START,     // It starts the Wi-Fi code.
+	LT_STAGE_FIRST_RUN,
+	LT_STAGE_LOOP
 };
 
 typedef struct

@@ -40,6 +40,7 @@
 #include "remote_input_arm11.h"
 #ifdef LINK_TEST
 #include "link_test.h"
+#include "link_test_proto.h"
 #endif
 
 // The lowest. The default for threads in AgbBg is 0x30 and the kernel doesn't switch between threads with the same
@@ -71,6 +72,9 @@ extern const vu32 g_runEnd; // Filled in by Luma. See start.s
 
 static u32 getTicks(void)
 {
+#ifdef LINK_TEST
+    linkTestPoll(); // The Wi-Fi code calls this all the time while it waits.
+#endif
     return (u32)svcGetSystemTick();
 }
 
@@ -123,6 +127,10 @@ static void threadMain(void *arg)
 {
     (void)arg;
 
+#ifdef LINK_TEST
+    linkTestThreadStart();
+    linkTestSetStage(LT_STAGE_START);
+#endif
     const RiApi *api = startWifiCode();
     if(api == NULL)
     {
@@ -136,11 +144,15 @@ static void threadMain(void *arg)
     const DsrShared *s = api->shared;
     bool connected = false, failed = false;
     u32 failures = 0, home = 0, power = 0;
+#ifdef LINK_TEST
+    linkTestSetStage(LT_STAGE_FIRST_RUN);
+#endif
     while(true)
     {
         api->run(RUN_US);
 #ifdef LINK_TEST
         linkTestSetWifi(s);
+        linkTestSetStage(LT_STAGE_LOOP);
 #endif
 
         // It turns WiFi off, releases all buttons and tries again on errors.
@@ -165,8 +177,12 @@ static void threadMain(void *arg)
         }
         failures = s->failures;
 
+#ifdef LINK_TEST
+        do linkTestWait(connected ? UPDATE_NS : CONNECT_NS); while(s->stopped);
+#else
         if(s->stopped) svcExitThread(); // Trying again doesn't help.
         svcSleepThread(connected ? UPDATE_NS : CONNECT_NS);
+#endif
     }
 }
 
@@ -175,16 +191,19 @@ static void threadMain(void *arg)
 u32 agbInputGetPressed(void)
 {
 #ifdef LINK_TEST
-    linkTestFrame();
+    linkTestFrame(threadMain, threadStack + sizeof(threadStack));
 #endif
 
-    static u32 frame = 0, lastPressed = 0, blocked = 0;
+    static u32 lastPressed = 0, blocked = 0;
+#ifndef LINK_TEST
+    static u32 frame = 0;
     if(frame <= THREAD_START_FRAME && frame++ == THREAD_START_FRAME)
     {
         // On errors the game continues without us.
         u32 handle = 0;
         svcCreateThread(&handle, threadMain, NULL, threadStack + sizeof(threadStack), THREAD_PRIORITY, THREAD_CORE);
     }
+#endif
 
     if(remoteHome != 0)
     {

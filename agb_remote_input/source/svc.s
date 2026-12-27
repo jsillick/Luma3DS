@@ -54,6 +54,10 @@ SVC_BEGIN svcSleepThread
     svc 0x0A
     bx lr
 
+SVC_BEGIN svcSetThreadAffinityMask
+    svc 0x0B
+    bx lr
+
 SVC_BEGIN svcGetSystemTick
     svc 0x28
     bx lr

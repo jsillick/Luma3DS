@@ -239,6 +239,10 @@ u32 addAgbRemoteInput(Cxi *cxi, u8 *code, u32 codeSize, u32 maxSize)
 
 #ifdef LINK_TEST
     cxi->exHeader.aci[0xE] |= 2 << 2; // Affinity mask: Also allow threads on core 1.
+
+    // Allow svcSetThreadAffinityMask (0x0B). Kernel capabilities with the top bits 11110 are lists of system calls.
+    u32 *caps = (u32 *)(cxi->exHeader.aci + 0x170);
+    for(u32 i = 0; i < 28; i++) if((caps[i] >> 24) == 0xF0) caps[i] |= 1 << 0x0B;
 #endif
 
     u32 mediaUnitShift = 9 + cxi->ncch.flags[6];
