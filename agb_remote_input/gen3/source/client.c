@@ -33,6 +33,7 @@
 
 #define TIMEOUT_LINES (228u * 6) // For one byte, in lines of the display. About 100 ms.
 #define TRIES         (4u)
+#define RELEASE_LINES (120u)       // About 7.6 ms. The ARM11 can pause for 5 ms.
 
 enum { START0 = 0, START1, HANDSHAKE, INIT_TIMER, ESTABLISHED }; // Of the game.
 
@@ -90,6 +91,20 @@ static int32_t waitFor(const uint32_t mask, const uint32_t wanted)
 	}
 }
 
+// Ends the exchange and waits until the ARM11 doesn't override the buttons anymore. Otherwise the game would read our data
+// as buttons. The time only runs out if the player holds exactly the buttons that look like it.
+static void release(const uint32_t last)
+{
+	REG_KEYCNT = 0;
+	uint32_t line = REG_VCOUNT, lines = 0;
+	while((last & G3_LINK) && readInput() == last && lines < RELEASE_LINES)
+	{
+		const uint32_t now = REG_VCOUNT;
+		if(now != line) lines++;
+		line = now;
+	}
+}
+
 static bool tryExchange(const G3Request *const request, G3Reply *const reply)
 {
 	bool ok = false;
@@ -108,7 +123,7 @@ static bool tryExchange(const G3Request *const request, G3Reply *const reply)
 			else if(i >= sizeof(*request)) ((uint8_t*)reply)[i - sizeof(*request)] = (uint8_t)in;
 		}
 	}
-	REG_KEYCNT = 0;
+	release(readInput());
 	return ok && g3Sum(reply, sizeof(*reply) - 1) == reply->sum;
 }
 

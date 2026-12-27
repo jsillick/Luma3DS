@@ -34,21 +34,21 @@ typedef struct
 {
     char code[5];
     uint8_t revision;
-    uint32_t linkMain1, linkVSync, getMultiplayerId; // Offsets in the ROM.
+    uint32_t linkMain1, linkVSync, getMultiplayerId, getSioMultiSI; // Offsets in the ROM.
     G3Vars vars;
 } Game;
 
-#define RS(c, r)              {c, r, 0x8848, 0x8BEC, 0x7E5C, {0x03003070, 0x03000457, 0x03003060, 0x03004030, 1}}
-#define FRLG(c, r, main, vsync, id) {c, r, main, vsync, id, {0x03003FB0, 0x03000E6B, 0x03003FA0, 0x03004F70, 0}}
+#define RS(c, r)              {c, r, 0x8848, 0x8BEC, 0x7E5C, 0x86BC, {0x03003070, 0x03000457, 0x03003060, 0x03004030, 1}}
+#define FRLG(c, r, main, vsync, id, si) {c, r, main, vsync, id, si, {0x03003FB0, 0x03000E6B, 0x03003FA0, 0x03004F70, 0}}
 
 // From the symbols of the pokeruby, pokefirered and pokeemerald projects (pret). English versions.
 static const Game g_games[] =
 {
     RS("AXVE", 0), RS("AXVE", 1), RS("AXVE", 2),
     RS("AXPE", 0), RS("AXPE", 1), RS("AXPE", 2),
-    FRLG("BPRE", 0, 0xB398, 0xB718, 0xA404), FRLG("BPRE", 1, 0xB3AC, 0xB72C, 0xA418),
-    FRLG("BPGE", 0, 0xB398, 0xB718, 0xA404), FRLG("BPGE", 1, 0xB3AC, 0xB72C, 0xA418),
-    {"BPEE", 0, 0xB638, 0xB9B8, 0xA468, {0x03003170, 0x03000D73, 0x03003160, 0x03004130, 0}}
+    FRLG("BPRE", 0, 0xB398, 0xB718, 0xA404, 0xB054), FRLG("BPRE", 1, 0xB3AC, 0xB72C, 0xA418, 0xB068),
+    FRLG("BPGE", 0, 0xB398, 0xB718, 0xA404, 0xB054), FRLG("BPGE", 1, 0xB3AC, 0xB72C, 0xA418, 0xB068),
+    {"BPEE", 0, 0xB638, 0xB9B8, 0xA468, 0xB2E8, {0x03003170, 0x03000D73, 0x03003160, 0x03004130, 0}}
 };
 
 static uint16_t *at(uint8_t *rom, uint32_t offset)
@@ -66,7 +66,8 @@ static void writeJump(uint8_t *rom, uint32_t offset, uint32_t target)
     code[3] = target >> 16;
 }
 
-// All of the functions start with push {..., lr}, except for GetMultiplayerId() in Ruby and Sapphire.
+// All of the functions start with push {..., lr}, except for GetSioMultiSI() and
+// GetMultiplayerId() in Ruby and Sapphire.
 static bool isPush(uint8_t *rom, uint32_t offset)
 {
     return (*at(rom, offset) & 0xFF00) == 0xB500;
@@ -94,6 +95,9 @@ bool g3Patch(uint8_t *rom, uint32_t room)
 
     writeJump(rom, game->linkMain1, header->linkMain1 | 1);
     writeJump(rom, game->getMultiplayerId, header->getMultiplayerId | 1);
+    // The Cable Club shows an error if this returns 1 on the master, which it does without a cable. With 2 players it's the
+    // same as the player number.
+    writeJump(rom, game->getSioMultiSI, header->getMultiplayerId | 1);
     *at(rom, game->linkVSync) = 0x4770; // bx lr. It starts the transfers and checks for the interrupts.
     return true;
 }

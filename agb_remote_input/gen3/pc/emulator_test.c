@@ -3,7 +3,7 @@
 // Usage: emulator_test <game 1> <game 2> [loss in %] [delay in ms] [screenshot prefix]
 //
 // With real games it starts the link test screen that is still in all of them. That uses the same code as a trade: Both
-// games exchange the data of the players and then a big block. With fake_game.gba it compares all received commands.
+// games exchange the data of the players and then a big block from each side. With fake_game.gba it compares all received commands.
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -29,18 +29,17 @@ typedef struct
 	uint32_t testScreen[2];// LinkTestScreen() in revision 0 and 1.
 	uint32_t players, playerSize; // gLinkPlayers
 	uint32_t gotPlayers;   // gReceivedRemoteLinkPlayers
-	uint32_t gotBlock;     // gBlockReceivedStatus
 	uint32_t error;        // gLinkErrorOccurred
 	uint32_t status;       // gLinkStatus
 } Symbols;
 
 static const Symbols g_symbols[] =
 {
-	{"AXV", 0x03001770, {0x080071A4, 0x080071A4}, 0x03002970, 0x1C, 0x03002FA4, 0, 0x0300295C, 0x03002A60},
-	{"AXP", 0x03001770, {0x080071A4, 0x080071A4}, 0x03002970, 0x1C, 0x03002FA4, 0, 0x0300295C, 0x03002A60},
-	{"BPR", 0x030030F0, {0x08009640, 0x08009654}, 0x0202273C, 0x1C, 0x03003F64, 0x03003EBC, 0x03003EAC, 0x03003F20},
-	{"BPG", 0x030030F0, {0x08009640, 0x08009654}, 0x0202273C, 0x1C, 0x03003F64, 0x03003EBC, 0x03003EAC, 0x03003F20},
-	{"BPE", 0x030022C0, {0x08009570, 0x08009570}, 0x020229E8, 0x1C, 0x03003124, 0x0300307C, 0x0300306C, 0x030030E0}
+	{"AXV", 0x03001770, {0x080071A4, 0x080071A4}, 0x03002970, 0x1C, 0x03002FA4, 0x0300295C, 0x03002A60},
+	{"AXP", 0x03001770, {0x080071A4, 0x080071A4}, 0x03002970, 0x1C, 0x03002FA4, 0x0300295C, 0x03002A60},
+	{"BPR", 0x030030F0, {0x08009640, 0x08009654}, 0x0202273C, 0x1C, 0x03003F64, 0x03003EAC, 0x03003F20},
+	{"BPG", 0x030030F0, {0x08009640, 0x08009654}, 0x0202273C, 0x1C, 0x03003F64, 0x03003EAC, 0x03003F20},
+	{"BPE", 0x030022C0, {0x08009570, 0x08009570}, 0x020229E8, 0x1C, 0x03003124, 0x0300306C, 0x030030E0}
 };
 
 typedef struct
@@ -131,6 +130,30 @@ static void network(void)
 static uint32_t read8(const Console *const c, const uint32_t a) { return c->core->rawRead8(c->core, a, -1); }
 static uint32_t read32(const Console *const c, const uint32_t a) { return c->core->rawRead32(c->core, a, -1); }
 
+// The test screen sends this much from here if B is pressed.
+#define BLOCK_ADDR  (0x02004000u)
+#define BLOCK_SIZE  (0x2004u)
+
+static uint32_t pattern(const int sender, const uint32_t i) { return (i + 1) * 0x9E3779B1u ^ (sender ? 0x5A5AC3C3u : 0); }
+
+static void prepareBlock(const int sender)
+{
+	for(uint32_t i = 0; i < BLOCK_SIZE; i += 4) g_con[sender].core->rawWrite32(g_con[sender].core, BLOCK_ADDR + i, -1, pattern(sender, i));
+}
+
+// Returns where the whole block of the sender arrived or 0.
+static uint32_t findBlock(const Console *const c, const int sender)
+{
+	for(uint32_t a = 0x02000000; a + BLOCK_SIZE <= 0x02040000; a += 4)
+	{
+		if(a == BLOCK_ADDR) continue;
+		uint32_t i = 0;
+		while(i < BLOCK_SIZE && read32(c, a + i) == pattern(sender, i)) i += 4;
+		if(i == BLOCK_SIZE) return a;
+	}
+	return 0;
+}
+
 static void screenshots(const char *const prefix)
 {
 	for(int i = 0; i < 2 && prefix != NULL; i++)
@@ -178,7 +201,7 @@ int main(int argc, char **argv)
 	}
 	const bool fake = g_con[0].sym == NULL;
 
-	enum { BOOT, WAIT, PLAYERS, BLOCK, END } step = BOOT;
+	enum { BOOT, WAIT, PLAYERS, BLOCK1, BLOCK2, END } step = BOOT;
 	uint32_t stepFrame = 0;
 	bool good = false;
 	for(uint32_t frame = 0; frame < 60 * 60; frame++)
@@ -192,14 +215,13 @@ int main(int argc, char **argv)
 			continue;
 		}
 
-		uint32_t status[2], players = 0, blocks = 0, errors = 0;
+		uint32_t status[2], players = 0, errors = 0;
 		for(int i = 0; i < 2; i++)
 		{
 			const Symbols *const s = g_con[i].sym;
 			status[i] = read32(&g_con[i], s->status);
 			players += read8(&g_con[i], s->gotPlayers) != 0;
 			errors  += step != BOOT && read8(&g_con[i], s->error) != 0;
-			blocks  += s->gotBlock == 0 || (read8(&g_con[i], s->gotBlock) != 0 && read8(&g_con[i], s->gotBlock + 1) != 0);
 			g_con[i].buttons = 0;
 		}
 
@@ -217,12 +239,21 @@ int main(int argc, char **argv)
 				if((status[0] & 0x40) && (status[1] & 0x40)) next = PLAYERS;
 				break;
 			case PLAYERS:
-				if(players == 2) next = BLOCK;
+				if(players == 2) next = BLOCK1;
 				break;
-			case BLOCK: // Hold B to send it.
-				for(int i = 0; i < 2; i++) if(frames > 30 && frames < 34) g_con[i].buttons = BUTTON_B;
-				if(frames > 34 && blocks == 2 && frames > 700) next = END;
+			case BLOCK1: // Hold B to send it, one after the other. Takes about 600 frames.
+			case BLOCK2:
+			{
+				const int sender = step - BLOCK1;
+				if(frames == 29) prepareBlock(sender);
+				if(frames > 30 && frames < 34) g_con[sender].buttons = BUTTON_B;
+				if(frames < 600 || frames % 30 != 0) break;
+				const uint32_t own = findBlock(&g_con[sender], sender), other = findBlock(&g_con[sender ^ 1], sender);
+				if(own == 0 || other == 0) break;
+				printf("Block of console %d arrived at %08X and %08X\n", sender + 1, own, other);
+				next = step + 1;
 				break;
+			}
 			default:
 				break;
 		}
