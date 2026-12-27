@@ -258,8 +258,7 @@ _Static_assert(sizeof(DswHeader) + offsetof(DslInfo, coreSize) == W_CORE_SIZE * 
 _Static_assert(sizeof(DswHeader) + offsetof(DslInfo, sum) == W_SUM * 4, "ds_wifi.h");
 #endif
 
-// The options that Rosalina or TWiLight Menu++ saved, 0 without the file.
-static u32 readOptions(void)
+u32 readWifiOptions(void)
 {
     FIL file;
     if(f_open(&file, "sdmc:" DSW_OPTIONS_FILE, FA_READ) != FR_OK) return 0;
@@ -346,7 +345,7 @@ void addTwlWifi(u8 *code, u32 codeSize)
     if(read32(launcher + HDR_ARM7 + 8) != DSL_ARM7_START || read32(launcher + HDR_ARM9I + 8) != DSL_FILE_ADDR - 4) return;
     if(encrypted && (overlaps(arm7.offset, 4, crypt) || overlaps(font.offset, font.size, crypt))) return;
 
-    const u32 options = readOptions();
+    const u32 options = readWifiOptions();
     if(!(options & DSW_OPT_MODERN_WIFI)) return;
 
     FIL coreFile;

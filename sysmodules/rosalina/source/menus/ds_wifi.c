@@ -86,7 +86,7 @@ void RosalinaMenu_DsWifiOptions(void)
     {
         // Drawn over the last frame like Rosalina's own menus, without clearing it.
         Draw_Lock();
-        Draw_DrawString(10, 10, COLOR_TITLE, "DS Wi-Fi options");
+        Draw_DrawString(10, 10, COLOR_TITLE, "DS and GBA Wi-Fi options");
         u32 posY = 30;
         for(u32 i = 0; i < DSW_OPT_COUNT; i++)
         {
@@ -99,7 +99,8 @@ void RosalinaMenu_DsWifiOptions(void)
         }
         posY += SPACING_Y;
         posY = Draw_DrawString(10, posY, COLOR_WHITE, "Remote input needs Modern Wi-Fi.\n"
-                                                      "Changes apply to the next DS game.\n\nA: change, B: save and go back");
+                                                      "Changes apply to the next DS or GBA game.\n\n"
+                                                      "Modern Wi-Fi also connects the link cable\nof Gen 3 Pokemon games over your network.\n\nA: change, B: save and go back");
         if(R_FAILED(saveRes))
             Draw_DrawFormattedString(10, posY + 2 * SPACING_Y, COLOR_RED, "Couldn't save to the SD card (0x%08lx).", saveRes);
         else
