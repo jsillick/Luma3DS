@@ -31,9 +31,9 @@
 #include "wifi_settings.h"
 #include "fatfs/ff.h"
 
-// Adds gen4-modern-wifi-gba.bin to AgbBg, see gba_wifi.h for what it needs from us.
+// Adds pokemon-modern-wifi-gba.bin to AgbBg, see gba_wifi.h for what it needs from us.
 
-#define GBA_CODE_PATH    "sdmc:/_nds/gen4-modern-wifi-gba.bin"
+#define GBA_CODE_PATH    "sdmc:/_nds/pokemon-modern-wifi-gba.bin"
 #define FAST_MEM_ADDR    0x100000 // AgbBg copies some of its code here on start.
 
 #define REG_PRNG         (*(vu32 *)0x10011000)
