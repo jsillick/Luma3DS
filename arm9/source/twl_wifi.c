@@ -36,7 +36,7 @@
 
 /*
     DS mode starts games with a DS program in TwlBg. It turns off everything that DS games shouldn't use, for example
-    the Wi-Fi chip of the 3DS, and then jumps to the game on both processors. We add our program (gen4-modern-wifi-3ds.bin) to it and make
+    the Wi-Fi chip of the 3DS, and then jumps to the game on both processors. We add our program (pokemon-modern-wifi-3ds.bin) to it and make
     it jump there instead, see ds_wifi_twl.h. Process9 doesn't check signatures or hashes of the launcher.
 
     Most of its code is encrypted like any DSi title ("modcrypt"), but with the development key: the first 16 bytes of
@@ -241,8 +241,8 @@ static void modcrypt(u8 *launcher, const Area areas[2])
     }
 }
 
-#define CORE_PATH "sdmc:/_nds/gen4-modern-wifi-3ds.bin"
-#define CORE_ADDR 0x0DFCC000u // Where gen4-modern-wifi-3ds.bin runs. nds-bootstrap looks for it there, too.
+#define CORE_PATH "sdmc:/_nds/pokemon-modern-wifi-3ds.bin"
+#define CORE_ADDR 0x0DFCC000u // Where pokemon-modern-wifi-3ds.bin runs. nds-bootstrap looks for it there, too.
 
 // DswHeader and DslInfo (ds_wifi.h) at the start of the binary, as words. Read like this because they contain pointers,
 // so the native test (64 bits) can use the same code.
@@ -269,7 +269,7 @@ u32 readWifiOptions(void)
     return ok ? dswParseOptions(text, read) : 0;
 }
 
-// Opens gen4-modern-wifi-3ds.bin and checks that it's for this version of ds_wifi.h and for the 3DS (not gen4-modern-wifi-dsi.bin). Returns its size, 0 if
+// Opens pokemon-modern-wifi-3ds.bin and checks that it's for this version of ds_wifi.h and for the 3DS (not pokemon-modern-wifi-dsi.bin). Returns its size, 0 if
 // it can't be used.
 static u32 openCore(FIL *file)
 {
@@ -304,7 +304,7 @@ enum { M_MAGIC, M_OPTION, M_START, M_END, M_FILE_SIZE, M_SUM, M_INIT, M_COUNT = 
 static u32 readModule(u32 i, u8 *dst, u32 space)
 {
     static const char *const paths[DSW_MODULE_COUNT] = {
-        "sdmc:/_nds/gen4-modern-wifi-input-3ds.bin",
+        "sdmc:/_nds/pokemon-modern-wifi-input-3ds.bin",
     };
     FIL file;
     if(f_open(&file, paths[i], FA_READ) != FR_OK) return 0;

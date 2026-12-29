@@ -31,7 +31,7 @@
 // The options that Rosalina or TWiLight Menu++ saved, 0 without the file. See twl_wifi/ds_wifi_options.h
 u32 readWifiOptions(void);
 
-// Adds the Wi-Fi core for DS games (sd:/_nds/gen4-modern-wifi-3ds.bin from https://github.com/jsillick/pokemon-modern-wifi) to the DS
+// Adds the Wi-Fi core for DS games (sd:/_nds/pokemon-modern-wifi-3ds.bin from https://github.com/jsillick/pokemon-modern-wifi) to the DS
 // launcher inside of the decompressed TwlBg, for Nintendo WFC over WPA or WPA2, when Modern Wi-Fi is on in
 // sd:/_nds/wifi_options.ini (see twl_wifi/ds_wifi_options.h). Nothing happens without the files. The game
 // starts normally if the launcher is another version.
