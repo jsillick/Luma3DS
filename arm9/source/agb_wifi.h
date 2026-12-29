@@ -29,7 +29,7 @@
 #include "types.h"
 #include "3dsheaders.h"
 
-// Adds the Wi-Fi code for GBA games (sd:/_nds/gen4-modern-wifi-gba.bin from https://github.com/jsillick/gen4-modern-wifi)
+// Adds the Wi-Fi code for GBA games (sd:/_nds/gen4-modern-wifi-gba.bin from https://github.com/jsillick/pokemon-modern-wifi)
 // to the decompressed AgbBg and updates the headers. code must point to the .code section inside of cxi.
 // remoteInput: Other devices can press buttons in all games. Otherwise this only connects the link cable of known games.
 // maxSize is the space available for the whole cxi. Returns the new size of the cxi or 0 if AgbBg wasn't changed: without
