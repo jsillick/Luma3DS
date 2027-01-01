@@ -26,29 +26,34 @@
 
 #include "agb_wifi.h"
 #include "twl_wifi/gba_wifi.h"
+#include "twl_wifi/gen3_link.h"
 #include "memory.h"
 #include "wifi_firmware.h"
 #include "wifi_settings.h"
 #include "fatfs/ff.h"
 
-// Adds pokemon-modern-wifi-gba.bin to AgbBg, see gba_wifi.h for what it needs from us.
+// Adds our program in pokemon-gen3-3ds-link.bin to AgbBg, see gba_wifi.h for what it needs from us.
 
-#define GBA_CODE_PATH    "sdmc:/_nds/pokemon-modern-wifi-gba.bin"
+#define GBA_CODE_PATH    "sdmc:" GEN3_LINK_FILE
 #define FAST_MEM_ADDR    0x100000 // AgbBg copies some of its code here on start.
 
 #define REG_PRNG         (*(vu32 *)0x10011000)
 
-// Opens the file and checks that it's for this version of gba_wifi.h. Returns its size, 0 if it can't be used.
+// Opens the file and finds the program for us. Checks that it's for this version of gba_wifi.h. Returns its size and leaves
+// the file at its start, or returns 0 if it can't be used.
 static u32 openGbaCode(FIL *file, GbwHeader *header)
 {
     if(f_open(file, GBA_CODE_PATH, FA_READ) != FR_OK) return 0;
 
     UINT read;
-    const u32 size = f_size(file);
+    Gen3LinkHeader link;
+    const bool found = f_read(file, &link, sizeof(link), &read) == FR_OK && read == sizeof(link) &&
+                       gen3LinkIsValid(&link, &link.luma, f_size(file)) && f_lseek(file, link.luma.offset) == FR_OK;
+    const u32 size = found ? link.luma.size : 0;
     if(size > sizeof(*header) && f_read(file, header, sizeof(*header), &read) == FR_OK && read == sizeof(*header) &&
        header->magic == GBW_MAGIC && size == header->dataAddr - header->runAddr && size % 4 == 0 &&
        ((header->loadAddr | header->runAddr) & 31) == 0 && header->endAddr > header->dataAddr &&
-       header->endAddr - header->dataAddr >= sizeof(GbwData) + GBW_MAX_FIRMWARE_SIZE && f_lseek(file, 0) == FR_OK)
+       header->endAddr - header->dataAddr >= sizeof(GbwData) + GBW_MAX_FIRMWARE_SIZE && f_lseek(file, link.luma.offset) == FR_OK)
         return size;
 
     f_close(file);

@@ -47,7 +47,7 @@
 #define DATA_ADDR        0x53FE18u
 #define STUB_ADDR        0x527000u
 
-// What source/wifi/ar6k_boot.c in pokemon-modern-wifi expects.
+// What source/wifi/ar6k_boot.c in pokemon-gen3-3ds-link expects.
 typedef struct
 {
     char magic[4]; // "A6FW"
