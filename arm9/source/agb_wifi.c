@@ -27,6 +27,7 @@
 #include "agb_wifi.h"
 #include "twl_wifi/gba_wifi.h"
 #include "twl_wifi/gen3_link.h"
+#include "twl_wifi/wifi_address.h"
 #include "memory.h"
 #include "wifi_firmware.h"
 #include "wifi_settings.h"
@@ -58,6 +59,20 @@ static u32 openGbaCode(FIL *file, GbwHeader *header)
 
     f_close(file);
     return 0;
+}
+
+// The address to ask the router for. 0.0.0.0 without the file.
+static void readWantedIp(u8 ip[4])
+{
+    FIL file;
+    char text[DSW_ADDRESS_MAX_SIZE] = {0};
+    UINT read = 0;
+    if(f_open(&file, "sdmc:" DSW_ADDRESS_FILE, FA_READ) == FR_OK)
+    {
+        if(f_read(&file, text, sizeof(text), &read) != FR_OK) read = 0;
+        f_close(&file);
+    }
+    dswParseAddress(text, read, ip);
 }
 
 // Parameters in the startup code for copying a part of the code to AXIWRAM and clearing the memory behind it.
@@ -102,7 +117,7 @@ static u32 readThumbBl(const u16 *src, u32 from)
 }
 
 // file must be open. Leaves it open.
-static u32 addGbaCode(FIL *file, const GbwHeader *header, u32 fileSize, Cxi *cxi, u8 *code, u32 codeSize, u32 maxSize, bool remoteInput)
+static u32 addGbaCode(FIL *file, const GbwHeader *header, u32 fileSize, Cxi *cxi, u8 *code, u32 codeSize, u32 maxSize, bool remoteInput, const u8 wantedIp[4])
 {
     SystemControlInfo *info = &cxi->exHeader.systemControlInfo;
     u32 baseAddr = info->textCodeSet.address;
@@ -189,6 +204,7 @@ static u32 addGbaCode(FIL *file, const GbwHeader *header, u32 fileSize, Cxi *cxi
     GbwData *data = (GbwData *)(code + fileOffset + fileSize);
     for(u32 i = 0; i < 16; i++) data->random[i] = REG_PRNG;
     readWifiNetworks(data->networks);
+    for(u32 i = 0; i < 4; i++) data->wantedIp[i] = wantedIp[i];
     data->firmwareSize = readWifiFirmware(data->firmware, GBW_MAX_FIRMWARE_SIZE);
     u32 usedSize = fileSize + ((sizeof(GbwData) + data->firmwareSize + 3) & ~3);
     u32 newCodeSize = (fileOffset + usedSize + 0x1FF) & ~0x1FF;
@@ -229,12 +245,15 @@ static u32 addGbaCode(FIL *file, const GbwHeader *header, u32 fileSize, Cxi *cxi
 
 u32 addAgbWifi(Cxi *cxi, u8 *code, u32 codeSize, u32 maxSize, bool remoteInput)
 {
+    u8 wantedIp[4];
+    readWantedIp(wantedIp);
+
     FIL file;
     GbwHeader header;
     u32 fileSize = openGbaCode(&file, &header);
     if(fileSize == 0) return 0;
 
-    u32 newSize = addGbaCode(&file, &header, fileSize, cxi, code, codeSize, maxSize, remoteInput);
+    u32 newSize = addGbaCode(&file, &header, fileSize, cxi, code, codeSize, maxSize, remoteInput, wantedIp);
     f_close(&file);
     return newSize;
 }
